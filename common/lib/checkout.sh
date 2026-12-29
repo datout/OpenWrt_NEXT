@@ -27,6 +27,11 @@ function Diy_checkout_autoupdate() {
 }
 
 function Diy_checkout() {
+  # A separate shell keeps errexit active even when the caller tests our status.
+  bash -eo pipefail "${LINSHI_COMMON}/common.sh" _checkout
+}
+
+function Diy_checkout_impl() {
 # 下载源码后，进行源码微调和增加插件源
 TIME y "正在执行：下载和整理应用,请耐心等候..."
 cd ${HOME_PATH}
@@ -42,8 +47,7 @@ fi
 sed -i "s/ZHUJI_MING/${SOURCE}/g" "${DEFAULT_PATH}"
 sed -i "s/LUCI_EDITION/${LUCI_EDITION}/g" "${DEFAULT_PATH}"
 sed -i "s/OPHUBOPENWRT/${DISTRIB_SOURCECODE}/g" "${DEFAULT_PATH}"
-sed -i 's/root:.*/root::0:0:99999:7:::/g' "${FILES_PATH}"
-grep -q "admin:" ${FILES_PATH} && sed -i 's/admin:.*/admin::0:0:99999:7:::/g' "${FILES_PATH}"
+# Password changes are applied only by the explicit password policy.
 
 # 添加自定义插件源
 srcdir="$(mktemp -d)"
@@ -116,7 +120,9 @@ Diy_feed_postprocess
 
 # files大法，设置固件无烦恼
 if [ -d "${BUILD_PATCHES}" ]; then
-  find "${BUILD_PATCHES}" -type f -name '*.patch' -print0 | sort -z | xargs -I % -t -0 -n 1 sh -c "cat '%'  | patch -d './' -p1 --forward --no-backup-if-mismatch"
+  while IFS= read -r -d '' patch_file; do
+    patch -d "${HOME_PATH}" -p1 --forward --no-backup-if-mismatch < "$patch_file" || return 1
+  done < <(find "${BUILD_PATCHES}" -type f -name '*.patch' -print0 | sort -z)
 fi
 if [ -d "${BUILD_DIY}" ]; then
   cp -Rf "${BUILD_DIY}/." "${HOME_PATH}/"
@@ -138,6 +144,7 @@ fi
 # 给固件保留配置更新固件的保留项目
 cat >> "${KEEPD_PATH}" <<-EOF
 /etc/config/AdGuardHome.yaml
+/etc/AdGuardHome.yaml
 /www/luci-static/argon/background
 /etc/smartdns/custom.conf
 EOF

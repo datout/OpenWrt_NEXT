@@ -17,7 +17,7 @@ grep -q 'mv "${DIY_PT1_SH}.tmp" "${DIY_PT1_SH}"' "${FIRST_SH}"
 # diy-part.sh export extraction must accept normal Bash assignment styles without
 # relying on grep's exit status or requiring double quotes.
 grep -q 'awk.*export.*A-Za-z_.*A-Za-z0-9' "${FIRST_SH}"
-! grep -q 'grep -E.*export.*=.*"' "${FIRST_SH}"
+if grep -q 'grep -E.*export.*=.*"' "${FIRST_SH}"; then exit 1; fi
 grep -q 'bash -n "${DIY_PT2_SH}"' "${FIRST_SH}"
 
 # Early rewrite-rule extraction must also be independent of grep returning 1.
@@ -35,16 +35,17 @@ fi
 # settings.ini must use one syntax-checked loader, not grep/awk field slicing.
 grep -q 'load_settings_file()' "${MISHI}"
 grep -q 'bash -n "${settings_file}"' "${MISHI}"
-! grep -q "awk -F'\"'" "${MISHI}"
+if grep -q "awk -F'\"'" "${MISHI}"; then exit 1; fi
 
-# Sync upstream must load the latest synchronizer from upstream before executing it.
-grep -q 'git show "upstream/${UPSTREAM_BRANCH}:common/sync-upstream.sh"' "${SYNC_UPSTREAM}"
-grep -q 'bash "${RUNNER_TEMP}/openwrt-auto-sync-upstream.sh"' "${SYNC_UPSTREAM}"
+# NEXT uses a normal merge so upstream cannot erase reviewed framework changes.
+grep -Fq 'bash .github/scripts/merge-upstream.sh' "${SYNC_UPSTREAM}"
+if grep -Fq 'git show "upstream/' "${SYNC_UPSTREAM}"; then exit 1; fi
+# The legacy explicit framework-replacement utility still preserves user files.
 grep -q 'git read-tree -u --reset' "${SYNC_SCRIPT}"
 grep -q 'git push origin "HEAD:${DEFAULT_BRANCH}"' "${SYNC_SCRIPT}"
 grep -q 'GITHUB_REF_NAME' "${SYNC_SCRIPT}"
 grep -q 'git clean -fd' "${SYNC_SCRIPT}"
-grep -q 'git cat-file -e "${LOCAL_COMMIT}:${path}"' "${SYNC_SCRIPT}"
+grep -q 'git diff --name-only -z --diff-filter=D' "${SYNC_SCRIPT}"
 clean_line="$(grep -n '^git clean -fd$' "${SYNC_SCRIPT}" | head -1 | cut -d: -f1)"
 restore_line="$(grep -n '^tar -xzf "${BACKUP_TAR}" -C .$' "${SYNC_SCRIPT}" | head -1 | cut -d: -f1)"
 [[ -n "${clean_line}" && -n "${restore_line}" && ${clean_line} -lt ${restore_line} ]]

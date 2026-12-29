@@ -19,13 +19,14 @@ runs:
     # 将rootfs.tar.gz发布到releases的targz
     - name: 将rootfs.tar.gz发布releases的targz
       id: targz
-      if: env.SAFE_BRANCH_MODE != 'true'
+      if: github.ref == 'refs/heads/main' && env.SAFE_BRANCH_MODE == 'false'
       uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
       with:
         name: rootfs.tar.gz
         tag: targz
         token: ${{ env.REPO_TOKEN }}
         artifacts: ${{ env.HOME_PATH }}/targz/*rootfs.tar.gz
+        artifactErrorsFailBuild: true
         allowUpdates: true
         replacesArtifacts: true
         body: armsr_rootfs_tar_gz打包使用的rootfs.tar.gz包

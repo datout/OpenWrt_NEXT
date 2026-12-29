@@ -13,6 +13,11 @@ function delete_assets_by_prefix() {
     local api_response asset_rows asset_id asset_name
 
     [[ -n "${prefix}" ]] || return 0
+    # If this build did not upload this boot mode, keep its existing assets.
+    if [[ -z "${BIN_PATH:-}" ]] || ! find "$BIN_PATH" -maxdepth 1 -type f -name "${prefix}*" -print -quit | grep -q .; then
+        echo "本次没有替换 ${prefix}，保留对应资产"
+        return 0
+    fi
     api_response="$(curl -fsSL \
         -H "Authorization: Bearer ${REPO_TOKEN}" \
         -H "Accept: application/vnd.github+json" \

@@ -4,6 +4,10 @@ set -euo pipefail
 : "${HOME_PATH:?HOME_PATH is required}"
 : "${FIRMWARE_PATH:?FIRMWARE_PATH is required}"
 
+if [[ "${GENERATE_ESXI_VMDK:-false}" != true ]]; then
+  echo '未启用额外 ESXi 输出，跳过转换'
+  exit 0
+fi
 CFG="${HOME_PATH}/.config"
 
 if [[ ! -f "${CFG}" ]]; then
@@ -22,11 +26,11 @@ command -v qemu-img >/dev/null 2>&1 || {
 }
 
 shopt -s nullglob
-images=("${FIRMWARE_PATH}"/*combined-efi.img.gz)
+images=("${FIRMWARE_PATH}"/*squashfs-combined-efi.img.gz)
 shopt -u nullglob
 
 if (( ${#images[@]} != 1 )); then
-  echo "::error::x86_64 编译完成后未找到唯一的 combined-efi.img.gz（找到 ${#images[@]} 个）"
+  echo "::error::x86_64 编译完成后未找到唯一的 squashfs-combined-efi.img.gz（找到 ${#images[@]} 个）"
   printf '  %s\n' "${images[@]:-（无）}"
   exit 1
 fi

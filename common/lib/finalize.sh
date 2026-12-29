@@ -12,9 +12,12 @@ if [[ "${TARGET_BOARD}" =~ (armvirt|armsr) ]]; then
   done
 fi
 
-if [[ ! -f "${HOME_PATH}/staging_dir/host/bin/upx" ]]; then
-  cp -Rf /usr/bin/upx ${HOME_PATH}/staging_dir/host/bin/upx
-  cp -Rf /usr/bin/upx-ucl ${HOME_PATH}/staging_dir/host/bin/upx-ucl
+if [[ ! -f "${HOME_PATH}/staging_dir/host/bin/upx" && -x /usr/bin/upx ]]; then
+  mkdir -p "${HOME_PATH}/staging_dir/host/bin"
+  install -m 0755 /usr/bin/upx "${HOME_PATH}/staging_dir/host/bin/upx"
+  if [[ -x /usr/bin/upx-ucl ]]; then
+    install -m 0755 /usr/bin/upx-ucl "${HOME_PATH}/staging_dir/host/bin/upx-ucl"
+  fi
 fi
 
 # 正在执行插件语言修改

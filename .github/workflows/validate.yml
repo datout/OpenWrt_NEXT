@@ -16,7 +16,6 @@ permissions:
 
 jobs:
   validate:
-    if: ${{ github.repository == 'datout/Openwrt-Auto' }}
     name: Shell / YAML / Workflow / 两阶段交接检查
     runs-on: ubuntu-22.04
     steps:
@@ -58,7 +57,9 @@ jobs:
             common/custom/compile_firmware.sh \
             common/custom/build_manifest.sh \
             common/custom/build_diagnostics.sh \
-            common/custom/esxi_vmdk.sh
+            common/custom/esxi_vmdk.sh \
+            common/custom/publication_policy.sh \
+            common/custom/verify_artifacts.sh
 
       - name: ShellCheck 迁移模块观察
         shell: bash
@@ -164,7 +165,7 @@ jobs:
           normalize_actionlint() {
             sed -E \
               -e 's#^([^:]+):[0-9]+:[0-9]+: #\1: #' \
-              -e 's#(shellcheck reported issue in this script: [^:]+:[^:]+:)[0-9]+:[0-9]+:#\1#' \
+              -e 's#(shellcheck reported issue in this script [^:]+:[^:]+:)[0-9]+:[0-9]+:#\1#' \
               | sort -u
           }
           normalize_actionlint < /tmp/actionlint.base.out > /tmp/actionlint.base.sorted
@@ -208,7 +209,10 @@ jobs:
             Diy_variable Diy_feedsconf Diy_checkout Diy_management Diy_definition Diy_prevent
           )
           for fn in "${moved_functions[@]}"; do
-            ! grep -q "^function ${fn}()" common/common.sh
+            if grep -q "^function ${fn}()" common/common.sh; then
+              echo "::error::发现禁止项，项目自检失败" >&2
+              exit 1
+            fi
             [[ "$(grep -Rh "^function ${fn}()" common/lib | wc -l | tr -d ' ')" == "1" ]]
           done
 
@@ -238,27 +242,50 @@ jobs:
           fi
           grep -RInE 'actions/checkout@v5|actions/upload-artifact@v7|actions/cache@v5' .github >/dev/null
 
-          ! grep -nE 'git[[:space:]]+push.*(--force|[[:space:]]-f([[:space:]]|$))' .github/actions/trigger/action.yml
-          ! grep -nE "^[[:space:]]+-[[:space:]]*['\"]?build/.*/relevance/start" .github/workflows/compile.yml
+          if grep -nE 'git[[:space:]]+push.*(--force|[[:space:]]-f([[:space:]]|$))' .github/actions/trigger/action.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -nE "^[[:space:]]+-[[:space:]]*['\"]?build/.*/relevance/start" .github/workflows/compile.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -q 'actions/workflows/compile.yml/dispatches' .github/actions/trigger/action.yml
           grep -q 'SEED_COMMIT' .github/workflows/compile.yml
           grep -q 'BUILD_CONTEXT' .github/workflows/compile.yml
           test -s .github/actions/prepare/action.yml
           grep -q '^  ready:' .github/actions/need/action.yml
           test -x .github/scripts/build-entry.sh
-          ! test -e .github/actions/build-entry/action.yml
-          ! grep -RIn --exclude=validate.yml 'uses: ./.github/actions/build-entry' .github/workflows
-          ! grep -q '^[[:space:]]*uses:' .github/scripts/build-entry.sh
-          ! grep -q 'datout/debugger-action@' .github/scripts/build-entry.sh
-          ! grep -q 'actions/upload-artifact@' .github/scripts/build-entry.sh
+          if test -e .github/actions/build-entry/action.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -RIn --exclude=validate.yml 'uses: ./.github/actions/build-entry' .github/workflows; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -q '^[[:space:]]*uses:' .github/scripts/build-entry.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -q 'datout/debugger-action@' .github/scripts/build-entry.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -q 'actions/upload-artifact@' .github/scripts/build-entry.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
 
           for workflow in Immortalwrt Lede Lienol Mt798x Official Xwrt; do
             file=".github/workflows/${workflow}.yml"
             [[ "$(grep -c 'run: bash .github/scripts/build-entry.sh' "${file}")" == "1" ]]
             [[ "$(grep -c 'datout/debugger-action@d0b87ac0f7002b14754dec9d7b92f3029e49a36c' "${file}")" == "1" ]]
             [[ "$(grep -c 'name: 清理 SSH 调试进程' "${file}")" == "1" ]]
-            [[ "$(grep -c 'sudo pkill -TERM -x tmate' "${file}")" == "1" ]]
-            [[ "$(grep -c 'sudo pkill -KILL -x tmate' "${file}")" == "1" ]]
+            grep -Fq "DISABLE_TMATE: '1'" "${file}"
+            if grep -Eq 'pkill.*tmate' "${file}"; then exit 1; fi
+            [[ "$(grep -c 'sudo pkill -TERM -x cloudflared' "${file}")" == "1" ]]
+            [[ "$(grep -c 'sudo pkill -TERM -x ttyd' "${file}")" == "1" ]]
             [[ "$(grep -c 'uses: ./.github/actions/need' "${file}")" == "1" ]]
             [[ "$(grep -c 'uses: actions/upload-artifact@v7' "${file}")" == "1" ]]
             [[ "$(grep -c 'uses: ./.github/actions/trigger' "${file}")" == "1" ]]
@@ -272,16 +299,31 @@ jobs:
             trigger_line="$(grep -n 'uses: ./.github/actions/trigger' "${file}" | head -n1 | cut -d: -f1)"
             [[ -n "${checkout_line}" && -n "${entry_line}" && -n "${ssh_line}" && -n "${cleanup_line}" && -n "${need_line}" && -n "${upload_line}" && -n "${trigger_line}" ]]
             (( checkout_line < entry_line && entry_line < ssh_line && ssh_line < cleanup_line && cleanup_line < need_line && need_line < upload_line && upload_line < trigger_line ))
-            grep -q 'BUILD_REPO_BRANCH: ${{ inputs.REPO_BRANCH }}' "${file}"
+            grep -Fq 'BUILD_REPO_BRANCH: $''{{ inputs.REPO_BRANCH }}' "${file}"
             grep -q 'git fetch -q --no-tags --prune origin "${GITHUB_REF_NAME}"' "${file}"
             grep -q 'git checkout --detach "${GITHUB_SHA}"' "${file}"
-            ! grep -q 'uses: actions/checkout@v5' "${file}"
+            if grep -q 'uses: actions/checkout@v5' "${file}"; then
+              echo "::error::发现禁止项，项目自检失败" >&2
+              exit 1
+            fi
             grep -q 'timeout-minutes: 5' "${file}"
             grep -q "if: steps.info.outputs.ready == 'true'" "${file}"
-            ! grep -q 'git merge-base --is-ancestor' "${file}"
-            ! grep -q 'uses: ./.github/actions/mishi' "${file}"
-            ! grep -q 'uses: ./.github/actions/prepare' "${file}"
-            ! grep -q 'uses: ./.github/actions/build-entry' "${file}"
+            if grep -q 'git merge-base --is-ancestor' "${file}"; then
+              echo "::error::发现禁止项，项目自检失败" >&2
+              exit 1
+            fi
+            if grep -q 'uses: ./.github/actions/mishi' "${file}"; then
+              echo "::error::发现禁止项，项目自检失败" >&2
+              exit 1
+            fi
+            if grep -q 'uses: ./.github/actions/prepare' "${file}"; then
+              echo "::error::发现禁止项，项目自检失败" >&2
+              exit 1
+            fi
+            if grep -q 'uses: ./.github/actions/build-entry' "${file}"; then
+              echo "::error::发现禁止项，项目自检失败" >&2
+              exit 1
+            fi
           done
 
       - name: 编译诊断与构建清单检查
@@ -290,7 +332,10 @@ jobs:
           set -euo pipefail
           grep -q '单线程 V=s 获取真实失败包' common/custom/compile_firmware.sh
           grep -q 'xray_failed' common/custom/compile_firmware.sh
-          ! grep -q 'Build failed, trying fallback (gvisor go1.26 fix)' .github/workflows/compile.yml
+          if grep -q 'Build failed, trying fallback (gvisor go1.26 fix)' .github/workflows/compile.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -q 'build_diagnostics.sh' .github/workflows/compile.yml
           grep -q 'build_manifest.sh' .github/workflows/compile.yml
           grep -q 'common/custom/esxi_vmdk.sh' .github/workflows/compile.yml
@@ -318,16 +363,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ! grep -RInE 'github\.com/yingziwu/(openwrt-fakehttp|luci-app-fakehttp)' build/Lede/diy-part.sh build/Immortalwrt/diy-part.sh
+          if grep -RInE 'github\.com/yingziwu/(openwrt-fakehttp|luci-app-fakehttp)' build/Lede/diy-part.sh build/Immortalwrt/diy-part.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -q 'src-git datout https://github.com/datout/openwrt-package.git' common/lib/checkout.sh
           grep -q 'luci-app-fakehttp' build/Lede/relevance/x86_64.full.config
           grep -q 'fakehttp' build/Lede/relevance/x86_64.full.config
 
           test -s common/config/datout-priority-packages.txt
           grep -q '_load_datout_priority_packages' common/lib/feeds.sh
-          ! grep -q 'legacy_conflicts=' common/lib/feeds.sh
-          ! grep -qx 'smartdns' common/config/datout-priority-packages.txt
-          ! grep -qx 'luci-app-smartdns' common/config/datout-priority-packages.txt
+          if grep -q 'legacy_conflicts=' common/lib/feeds.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -qx 'smartdns' common/config/datout-priority-packages.txt; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -qx 'luci-app-smartdns' common/config/datout-priority-packages.txt; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -q 'SOURCE.*!=.*Lede.*SOURCE.*!=.*Immortalwrt' common/lib/checkout.sh
           grep -q 'prefer_upstream_xray' common/lib/feeds.sh
           grep -q '匹配上游 Go 工具链' common/lib/feeds.sh
@@ -336,15 +393,24 @@ jobs:
           grep -q '_validate_immortalwrt_x86_seed' common/lib/config.sh
           grep -q '_validate_immortalwrt_x86_target' common/lib/config.sh
           grep -q 'minimal seed 重新展开后的 .config' common/custom/seed_finalize.sh
-          ! grep -q 'validate_immortalwrt_x86_target "${MINIMAL_SEED}"' common/custom/seed_finalize.sh
+          if grep -q 'validate_immortalwrt_x86_target "${MINIMAL_SEED}"' common/custom/seed_finalize.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -q 'actions/cache@v5' .github/workflows/compile.yml
           grep -q 'stupidloud/cachewrtbuild@b729f807837dbc3455d02fd35192660d9b662121' .github/workflows/compile.yml
-          ! grep -q 'cachewrtbuild@main' .github/workflows/compile.yml
+          if grep -q 'cachewrtbuild@main' .github/workflows/compile.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -q '缓存源码下载目录' .github/workflows/compile.yml
           grep -q '缓存命中统计' .github/workflows/compile.yml
           grep -q 'dl_cache_meta.outputs.path' .github/workflows/compile.yml
           grep -q 'fromJSON(inputs.BUILD_CONTEXT).FOLDER_NAME' .github/workflows/compile.yml
-          ! grep -nE '^[[:space:]]*-[[:space:]]+name:.*env\.FOLDER_NAME' .github/workflows/compile.yml
+          if grep -nE '^[[:space:]]*-[[:space:]]+name:.*env\.FOLDER_NAME' .github/workflows/compile.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
 
       - name: Actions / 发布 / 运行时回归检查
         shell: bash
@@ -359,19 +425,43 @@ jobs:
           grep -q 'package/compat' common/lib/feeds.sh
 
           test -x .github/scripts/build-entry.sh
-          ! grep -q 'datout/debugger-action@' .github/scripts/build-entry.sh
-          ! grep -q 'actions/upload-artifact@' .github/scripts/build-entry.sh
-          ! grep -q '^[[:space:]]*uses:' .github/scripts/build-entry.sh
-          ! grep -q 'uses: ./.github/actions/need' .github/scripts/build-entry.sh
+          if grep -q 'datout/debugger-action@' .github/scripts/build-entry.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -q 'actions/upload-artifact@' .github/scripts/build-entry.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -q '^[[:space:]]*uses:' .github/scripts/build-entry.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -q 'uses: ./.github/actions/need' .github/scripts/build-entry.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -q 'timeout 20m bash -s' .github/scripts/build-entry.sh
-          ! grep -q 'debugger-action@' .github/actions/need/action.yml
-          ! grep -q 'actions/upload-artifact@' .github/actions/need/action.yml
-          ! grep -RIn -- "name: 'My Composite Action'" .github/actions
+          if grep -q 'debugger-action@' .github/actions/need/action.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -q 'actions/upload-artifact@' .github/actions/need/action.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -RIn -- "name: 'My Composite Action'" .github/actions; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
 
           for workflow in Immortalwrt Lede Lienol Mt798x Official Xwrt; do
             file=".github/workflows/${workflow}.yml"
             grep -q '^  DIY_WORK: workdir$' "${file}"
-            ! grep -qE 'sudo (mkdir -p|chown)[^#]* /\$\{\{ env\.DIY_WORK \}\}' "${file}"
+            if grep -qE 'sudo (mkdir -p|chown)[^#]* /\$\{\{ env\.DIY_WORK \}\}' "${file}"; then
+              echo "::error::发现禁止项，项目自检失败" >&2
+              exit 1
+            fi
           done
           grep -q 'uses: ./.github/actions/prepare' .github/workflows/compile.yml
           grep -q 'API_VERSION="2026-03-10"' .github/actions/trigger/action.yml
@@ -381,8 +471,14 @@ jobs:
           grep -q 'HANDOFF_ID' .github/actions/trigger/action.yml
           grep -q '^run-name:' .github/workflows/compile.yml
           grep -q 'HANDOFF_ID' .github/workflows/compile.yml
-          ! grep -q 'SSH远程连接文字提示' .github/actions/need/action.yml
-          ! grep -q 'name: 安装 aria2' .github/workflows/compile.yml
+          if grep -q 'SSH远程连接文字提示' .github/actions/need/action.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -q 'name: 安装 aria2' .github/workflows/compile.yml; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -qE '^[[:space:]]*jq rename pigz clang gnupg aria2([[:space:]]|$)' common/custom/ubuntu.sh
           grep -q '^\* text=auto eol=lf$' .gitattributes
 
@@ -390,10 +486,22 @@ jobs:
           grep -q '拒绝把仓库工作目录设置为系统根目录' .github/scripts/build-entry.sh
           grep -q 'WORK_ROOT="/\${DIY_WORK:?DIY_WORK 未设置}"' .github/workflows/compile.yml
           grep -q '拒绝把编译工作目录设置为系统根目录' .github/workflows/compile.yml
-          ! grep -RInE --exclude-dir=backups 'sudo[[:space:]]+chown[^#]*(/|//)[[:space:]]*$' .github/workflows
-          ! grep -qE 'apt-get[[:space:]]+(full-upgrade|dist-upgrade)' common/custom/ubuntu.sh
-          ! grep -qE 'apt-get[[:space:]]+autoremove' common/custom/ubuntu.sh
-          ! grep -RIn --exclude=validate.yml 'snap install jq' .github/workflows
+          if grep -RInE --exclude-dir=backups 'sudo[[:space:]]+chown[^#]*(/|//)[[:space:]]*$' .github/workflows; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -qE 'apt-get[[:space:]]+(full-upgrade|dist-upgrade)' common/custom/ubuntu.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -qE 'apt-get[[:space:]]+autoremove' common/custom/ubuntu.sh; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          if grep -RIn --exclude=validate.yml 'snap install jq' .github/workflows; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -q 'remove_swap: false' .github/workflows/compile.yml
           grep -q 'timeout-minutes: 45' .github/workflows/compile.yml
 
@@ -403,10 +511,16 @@ jobs:
           for file in .github/actions/cloud/action.yml .github/actions/aarch/action.yml .github/actions/uploads/action.yml; do
             grep -q 'ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd' "${file}"
           done
-          ! grep -RInE 'ncipollo/release-action@(v1|main|master)([[:space:]#]|$)' .github/actions
+          if grep -RInE 'ncipollo/release-action@(v1|main|master)([[:space:]#]|$)' .github/actions; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           grep -q 'endersonmenezes/free-disk-space@7901478139cff6e9d44df5972fd8ab8fcade4db1' .github/workflows/packaging.yml
-          ! grep -RInE 'endersonmenezes/free-disk-space@(v3|main|master)([[:space:]#]|$)' .github/workflows
-          grep -q "if: env.SAFE_BRANCH_MODE != 'true'" .github/actions/aarch/action.yml
+          if grep -RInE 'endersonmenezes/free-disk-space@(v3|main|master)([[:space:]#]|$)' .github/workflows; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+          grep -q "github.ref == 'refs/heads/main'.*SAFE_BRANCH_MODE == 'false'" .github/actions/aarch/action.yml
           grep -q 'function is_current_build_asset()' common/custom/assets.sh
           grep -q '\${BIN_PATH}/\${asset_name}' common/custom/assets.sh
 
@@ -484,9 +598,9 @@ jobs:
           grep -q "uci set dhcp.@dnsmasq\[0\].filter_aaaa='0'" common/lib/definition.sh
 
           # The new LEDE mode must win over the three legacy IPv4/IPv6 selectors.
-          grep -q '^if _lede_side_router_ipv6_enabled; then$' common/lib/definition.sh
-          grep -q '^elif \[\[ "\${Enable_IPV6_function}" == "1" \]\]; then$' common/lib/definition.sh
-          grep -q '\${SIDE_ROUTER_IPV6:-false}.*!=.*true' common/lib/definition.sh
+          grep -q 'resolve_network_mode' common/lib/definition.sh
+          grep -q 'apply_network_packages' common/lib/definition.sh
+          grep -q 'lede-side-router' common/lib/options.sh
 
           tmp_defaults="$(mktemp)"
           DEFAULT_PATH="${tmp_defaults}"
@@ -503,10 +617,24 @@ jobs:
 
           SOURCE_CODE='COOLSNOWWOLF'
           SIDE_ROUTER_IPV6='false'
-          ! _lede_side_router_ipv6_enabled
+          if _lede_side_router_ipv6_enabled; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
           SOURCE_CODE='IMMORTALWRT'
           SIDE_ROUTER_IPV6='true'
-          ! _lede_side_router_ipv6_enabled
+          if _lede_side_router_ipv6_enabled; then
+            echo "::error::发现禁止项，项目自检失败" >&2
+            exit 1
+          fi
+
+      - name: 审阅问题行为回归
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash common/tests/review_regressions.sh
+          bash common/tests/upstream_merge.sh
+          python3 common/tests/test_review_regressions.py
 
       - name: Git 格式检查
         shell: bash

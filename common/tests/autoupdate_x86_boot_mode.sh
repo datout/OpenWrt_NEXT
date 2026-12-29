@@ -94,6 +94,17 @@ printf 'root=PARTUUID=11111111-02\n' > "${WORK_DIR}/fake-cmdline"
 printf 'PARTUUID=11111111-02\n' > "${WORK_DIR}/fake-bus/sda/sda2/uevent"
 printf '1\n' > "${WORK_DIR}/fake-bus/sda/sda1/partition"
 ln -s "${WORK_DIR}/fake-bus/sda/sda2" "${WORK_DIR}/fake-class-block/sda2"
+# Mock only the hardware sysfs resolution. Git Bash may emulate ln -s by
+# copying, while the production sysfs links on Linux always resolve to the bus.
+export WORK_DIR
+readlink() {
+  if [[ "$1" == -f && "$2" == "${WORK_DIR}/fake-class-block/sda2" ]]; then
+    printf '%s\n' "${WORK_DIR}/fake-bus/sda/sda2"
+  else
+    command readlink "$@"
+  fi
+}
+export -f readlink
 cat > "${WORK_DIR}/bin/blkid" <<'MOCK_BLKID'
 #!/bin/sh
 printf '%s\n' "${FAKE_BOOTFS:-ext4}"

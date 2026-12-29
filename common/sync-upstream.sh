@@ -36,6 +36,11 @@ LOCAL_COMMIT="$(git rev-parse HEAD)"
 UPSTREAM_COMMIT="$(git rev-parse "upstream/${UPSTREAM_BRANCH}")"
 AHEAD="$(git rev-list --count "${UPSTREAM_COMMIT}..${LOCAL_COMMIT}")"
 BEHIND="$(git rev-list --count "${LOCAL_COMMIT}..${UPSTREAM_COMMIT}")"
+COMMON_BASE="$(git merge-base "${LOCAL_COMMIT}" "${UPSTREAM_COMMIT}" 2>/dev/null || true)"
+if [[ -z "${COMMON_BASE}" ]]; then
+  echo '::error::Local and upstream histories have no common ancestor.' >&2
+  exit 1
+fi
 
 if git merge-base --is-ancestor "${LOCAL_COMMIT}" "${UPSTREAM_COMMIT}"; then
   echo "Sync required: behind=${BEHIND}, ahead=${AHEAD}."
@@ -65,19 +70,26 @@ else
   tar -czf "${BACKUP_TAR}" --files-from /dev/null
 fi
 
-# Preserve explicit deletions inside the customization layer. This prevents a
-# file intentionally removed by the user from reappearing from upstream.
-mapfile -t tracked_custom < <(
-  git ls-tree -r --name-only "upstream/${UPSTREAM_BRANCH}" -- build | awk '
-    $0 ~ /^build\/[^\/]+\/(settings\.ini|diy-part\.sh)$/ ||
-    $0 ~ /^build\/[^\/]+\/(seed|diy|files|patches)\// {print}
-  '
-)
-for path in "${tracked_custom[@]}"; do
-  if git cat-file -e "${LOCAL_COMMIT}:${path}" 2>/dev/null && [[ ! -e "${path}" && ! -L "${path}" ]]; then
-    printf '%s\n' "${path}" >> "${DELETIONS_FILE}"
+# Compare against the common ancestor, not the new upstream tree: a path added
+# only upstream must not be mistaken for a deletion made by the fork owner.
+is_custom_path() {
+  [[ "$1" =~ ^build/[^/]+/(settings\.ini|diy-part\.sh)$ ||
+     "$1" =~ ^build/[^/]+/(seed|diy|files|patches)/ ]]
+}
+while IFS= read -r -d '' path; do
+  if is_custom_path "$path"; then
+    printf '%s\0' "$path" >> "${DELETIONS_FILE}"
   fi
-done
+done < <(git diff --name-only -z --diff-filter=D "${COMMON_BASE}" "${LOCAL_COMMIT}" -- build)
+while IFS= read -r -d '' path; do
+  if is_custom_path "$path" && [[ ! -e "$path" && ! -L "$path" ]]; then
+    printf '%s\0' "$path" >> "${DELETIONS_FILE}"
+  fi
+done < <(git ls-tree -r -z --name-only "${LOCAL_COMMIT}" -- build)
+
+# The documented customization (including uncommitted edits) is archived;
+# normalize the worktree before the framework merge to avoid dirty-tree errors.
+git reset --hard "${LOCAL_COMMIT}"
 
 # Replace the framework tree with the exact upstream tree while keeping the
 # current branch history intact. Ahead-only forks can add a normal sync commit
@@ -98,7 +110,7 @@ git clean -fd
 
 tar -xzf "${BACKUP_TAR}" -C .
 
-while IFS= read -r path; do
+while IFS= read -r -d '' path; do
   [[ -n "${path}" ]] || continue
   rm -rf -- "${path}"
 done < "${DELETIONS_FILE}"

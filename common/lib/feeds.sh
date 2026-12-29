@@ -72,7 +72,12 @@ function prefer_datout_feed_packages() {
     if (( prefer_upstream_xray == 1 )) && [[ "${package_name}" == "xray-core" ]]; then
       continue
     fi
-    _remove_duplicate_package_dirs "${package_name}"
+    if ! find "${HOME_PATH}/feeds/datout" "${HOME_PATH}/feeds/datouttheme" "${HOME_PATH}/feeds/OpenClash" \
+      -type f -path "*/${package_name}/Makefile" -print -quit 2>/dev/null | grep -q .; then
+      echo "优先源未提供 ${package_name}，保留上游副本"
+      continue
+    fi
+    _remove_duplicate_package_dirs "${package_name}" || return 1
   done
 
   echo "datout 优先包冲突处理：${#priority_packages[@]} 个包已检查"

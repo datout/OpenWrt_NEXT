@@ -117,6 +117,7 @@ Diy_four() {
     # resets the executable bit. Restore it before Diy_partsh executes the script.
     chmod +x "${DIY_PT1_SH}"
 
+    echo "GENERATE_ESXI_VMDK=${GENERATE_ESXI_VMDK:-false}" >> "${GITHUB_ENV}"
     echo "OpenClash_branch=${OpenClash_branch}" >> "${GITHUB_ENV}"
     echo "Mandatory_theme=${Mandatory_theme}" >> "${GITHUB_ENV}"
     echo "Default_theme=${Default_theme}" >> "${GITHUB_ENV}"

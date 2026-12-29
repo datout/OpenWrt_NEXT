@@ -19,7 +19,7 @@ fi
 if [ -f "/etc/apk/repositories.d/distfeeds.list" ]; then
 	grep -q "dstheme" /etc/apk/repositories.d/distfeeds.list && sed -i '/dstheme/d' /etc/apk/repositories.d/distfeeds.list
 	grep -q "OpenClash" /etc/apk/repositories.d/distfeeds.list && sed -i '/OpenClash/d' /etc/apk/repositories.d/distfeeds.list
-	grep -q "helloworld" /etc/apk/repositories.d/distfeeds.list && ssed -i '/helloworld/d' /etc/apk/repositories.d/distfeeds.list
+	grep -q "helloworld" /etc/apk/repositories.d/distfeeds.list && sed -i '/helloworld/d' /etc/apk/repositories.d/distfeeds.list
 	grep -q "passwall" /etc/apk/repositories.d/distfeeds.list && sed -i '/passwall/d' /etc/apk/repositories.d/distfeeds.list
 	grep -q "x" /etc/apk/repositories.d/distfeeds.list && sed -i '/x\/packages/d' /etc/apk/repositories.d/distfeeds.list
 else

@@ -5,6 +5,17 @@
 AUTOUPDATE_VERSION=9.2
 AUTOUPDATE_TAG=AutoUpdate
 
+# Keep old AutoUpdate assets intact. A new firmware uses an isolated release
+# channel; switching an old installation to it requires one explicit reflash.
+function _autoupdate_release_tag() {
+  local branch="${REPO_BRANCH:?REPO_BRANCH is required}"
+  local repo="${REPO_URL:?REPO_URL is required}"
+  local label digest
+  label="$(printf '%s' "$branch" | tr -cs 'A-Za-z0-9._-' '-' | cut -c1-48)" || return 1
+  digest="$(printf '%s\n%s' "${repo%.git}" "$branch" | sha256sum | cut -c1-12)" || return 1
+  printf '%s-%s-%s\n' "$AUTOUPDATE_TAG" "$label" "$digest"
+}
+
 function Patch_Autoupdate() {
 	local script="${HOME_PATH}/package/autoupdate/files/bin/autoupdate"
 	local luci_root="${HOME_PATH}/package/luci-app-autoupdate"
@@ -20,13 +31,19 @@ function Patch_Autoupdate() {
 		return 1
 	fi
 
-	python3 - "${script}" <<'PY'
+	local update_tag
+	update_tag="$(_autoupdate_release_tag)" || return 1
+	AUTOUPDATE_RELEASE_TAG="$update_tag" python3 - "${script}" <<'PY'
 from pathlib import Path
+import os
 import re
 import sys
 
 path = Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
+update_tag = os.environ["AUTOUPDATE_RELEASE_TAG"]
+if not re.fullmatch(r"[A-Za-z0-9._-]+", update_tag):
+    raise SystemExit("Invalid AutoUpdate release channel")
 
 # GitHub API, release assets and script checks all use official GitHub URLs.
 text = text.replace(
@@ -48,8 +65,12 @@ text = text.replace('Proxy_Type="All"', 'Proxy_Type="Direct"')
 # Query the dedicated AutoUpdate release by tag instead of depending on GitHub's latest release.
 text = text.replace(
     'Github_API="https://api.github.com/repos/${Firmware_Author}/releases/latest"',
-    'Github_API="https://api.github.com/repos/${Firmware_Author}/releases/tags/AutoUpdate"',
+    'Github_API="https://api.github.com/repos/${Firmware_Author}/releases/tags/' + update_tag + '"',
 )
+
+release_download = 'Github_Release="${Github}/releases/download/AutoUpdate"'
+if release_download in text:
+    text = text.replace(release_download, 'Github_Release="${Github}/releases/download/' + update_tag + '"')
 
 # Missing variables must not deliberately stall commands for one second per item.
 missing_delay = '\t\t\tECHO r "未检测到环境变量: [${i}]"\n\t\t\tsleep 1'
@@ -159,7 +180,7 @@ x86_match = """\tInfo=$(grep \"AutoBuild-${OP_REPO}-${TARGET_PROFILE}\" ${API_Fi
 x86_exact = '''\tif [[ "${TARGET_BOARD}" == "x86" ]]; then
 \t\tInfo=$(grep -F "AutoBuild-${OP_REPO}-${TARGET_PROFILE}-${TARGET_FLAG}-" ${API_File} | awk 'BEGIN {MAX = 0} {if ($6+0 > MAX+0) {MAX=$6 ;content=$0} } END {print content}')
 \telse
-\t\tInfo=$(grep "AutoBuild-${OP_REPO}-${TARGET_PROFILE}" ${API_File} | grep "${TARGET_FLAG}" | awk 'BEGIN {MAX = 0} {if ($6+0 > MAX+0) {MAX=$6 ;content=$0} } END {print content}')
+\t\tInfo=$(grep -F "AutoBuild-${OP_REPO}-${TARGET_PROFILE}-${TARGET_FLAG}-" "${API_File}" | awk 'BEGIN {MAX = 0} {if ($6+0 > MAX+0) {MAX=$6 ;content=$0} } END {print content}')
 \tfi
 '''
 if x86_match not in text:
@@ -203,7 +224,7 @@ if '# DATOUT_DISABLE_SELF_UPDATE' not in text:
 
 required = [
     '${Github_API}@@3',
-    '/releases/tags/AutoUpdate',
+    '/releases/tags/' + update_tag,
     '# DATOUT_NORMALIZE_DISTRIB_TARGET',
     '# DATOUT_RUNTIME_BOOT_FLAG',
     '# DATOUT_DISABLE_SELF_UPDATE',
@@ -259,8 +280,8 @@ function Diy_Part1() {
 			return 1
 		}
 
-		cp -a "${tmpdir}/autoupdate" "${HOME_PATH}/package/autoupdate"
-		cp -a "${tmpdir}/luci-app-autoupdate" "${HOME_PATH}/package/luci-app-autoupdate"
+		cp -a "${tmpdir}/autoupdate" "${HOME_PATH}/package/autoupdate" || return 1
+		cp -a "${tmpdir}/luci-app-autoupdate" "${HOME_PATH}/package/luci-app-autoupdate" || return 1
 		rm -rf "${tmpdir}"
 
 		Patch_Autoupdate || return 1
@@ -286,14 +307,15 @@ function Diy_Part2() {
 	export OP_REPO="${repo_path##*/}"
 	export OP_BRANCH="${REPO_BRANCH}"
 
-	version_base="$(printf '%s' "${LUCI_EDITION}" | grep -Eo '[0-9]+([.][0-9]+)*' | head -n1)"
+	version_base="$(printf '%s' "${LUCI_EDITION}" | grep -Eo '[0-9]+([.][0-9]+)*' | head -n1 || true)"
 	[[ -n "${version_base}" ]] || version_base="0"
 
 	export OP_VERSION="R${version_base}-${UPGRADE_DATE}"
 	export TARGET_FLAG="$(printf '%s' "${SOURCE}" | tr -cd '[:alnum:]')"
 	[[ -n "${TARGET_FLAG}" ]] || TARGET_FLAG="OpenWrt"
 
-	export UPDATE_TAG="${AUTOUPDATE_TAG}"
+	export UPDATE_TAG
+	UPDATE_TAG="$(_autoupdate_release_tag)" || return 1
 	export GITHUB_RELEASE="${GITHUB_LINK}/releases/tag/${UPDATE_TAG}"
 	export FIRMWARE_VERSION="${OP_VERSION}"
 	author_name="${GIT_REPOSITORY%%/*}"
@@ -389,7 +411,7 @@ function _copy_autoupdate_firmware() {
 	[[ -f "${source_file}" ]] || return 1
 	sha5="$(sha256sum "${source_file}" | awk '{print substr($1,1,5)}')"
 	target_name="AutoBuild-${OP_REPO}-${TARGET_PROFILE}-${target_flag}-${OP_VERSION}-${sha5}${FIRMWARE_SUFFIX}"
-	cp -f "${source_file}" "${BIN_PATH}/${target_name}"
+	cp -f "${source_file}" "${BIN_PATH}/${target_name}" || return 1
 	echo "在线更新固件: ${target_name}"
 }
 
@@ -446,5 +468,9 @@ function Diy_Part3() {
 
 	echo -e "\n\033[0;32m远程更新固件\033[0m"
 	find "${BIN_PATH}" -maxdepth 1 -type f -printf '%f\n' | sort
+	if ! find "${BIN_PATH}" -maxdepth 1 -type f -print -quit | grep -q .; then
+		echo '没有可发布的在线升级镜像，停止发布' >&2
+		return 1
+	fi
 	cd "${HOME_PATH}" || return 1
 }

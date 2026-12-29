@@ -30,12 +30,12 @@ validate_immortalwrt_x86_target() {
   )
   local -a missing_symbols=()
 
-  [[ "${SOURCE_CODE:-}" == "IMMORTALWRT" && "${CONFIG_FILE:-}" == "x86_64" ]] || return 0
+  [[ "${CONFIG_FILE:-}" == "x86_64" ]] || return 0
   for symbol in "${required_symbols[@]}"; do
     grep -qx "${symbol}=y" "${config_path}" || missing_symbols+=("${symbol}=y")
   done
   if (( ${#missing_symbols[@]} > 0 )); then
-    log "错误：ImmortalWrt x86_64 ${context}缺少目标架构：${missing_symbols[*]}"
+    log "错误：${SOURCE_CODE:-OpenWrt} x86_64 ${context}缺少目标架构：${missing_symbols[*]}"
     log "拒绝覆盖 seed，避免后续回落到 mediatek/filogic 等默认 target"
     return 1
   fi

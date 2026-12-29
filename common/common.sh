@@ -4,6 +4,11 @@
 # matrix.target=${FOLDER_NAME}
 
 
+# Executable entry points fail immediately. Sourcing only defines helpers.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  set -eo pipefail
+fi
+
 # Runtime helpers are split into small sourced modules for maintainability.
 COMMON_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 source "${COMMON_LIB_DIR}/core.sh"
@@ -29,28 +34,28 @@ source "${COMMON_LIB_DIR}/prevent.sh"
 # Firmware post-build function moved to lib/firmware.sh
 # GitHub download helper moved to lib/git.sh
 function Diy_menu() {
-cd $HOME_PATH
+cd "${HOME_PATH}" || return 1
 Diy_checkout || return 1
 Diy_${SOURCE_CODE}
 }
 
 function Diy_menu2() {
-cd $HOME_PATH
+cd "${HOME_PATH}" || return 1
 Diy_partsh
 }
 
 function Diy_menu3() {
-cd $HOME_PATH
+cd "${HOME_PATH}" || return 1
 Diy_scripts
 }
 
 function Diy_menu4() {
-cd $HOME_PATH
+cd "${HOME_PATH}" || return 1
 Diy_profile
 }
 
 function Diy_menu5() {
-cd $HOME_PATH
+cd "${HOME_PATH}" || return 1
 Diy_management
 Diy_definition
 Diy_prevent
@@ -62,6 +67,7 @@ Diy_variable
 
 case "${1:-}" in
   "") ;;
+  "_checkout") Diy_checkout_impl ;;
   "Diy_menu") Diy_menu ;;
   "Diy_menu2") Diy_menu2 ;;
   "Diy_menu3") Diy_menu3 ;;
@@ -71,5 +77,5 @@ case "${1:-}" in
   "Diy_firmware") Diy_firmware ;;
   "Diy_feedsconf") Diy_feedsconf ;;
   *)
-    echo "不支持${1}" ;;
+    echo "不支持${1}" >&2; exit 1 ;;
 esac

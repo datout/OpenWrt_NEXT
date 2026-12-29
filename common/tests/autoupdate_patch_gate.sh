@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export REPO_URL=https://github.com/example/source REPO_BRANCH=fixture
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK_DIR="$(mktemp -d)"

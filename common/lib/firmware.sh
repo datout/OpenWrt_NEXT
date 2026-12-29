@@ -1,55 +1,66 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# firmware post-build helpers; sourced by common.sh.
+# Rename and collect outputs without editing firmware bytes.
 
 function Diy_firmware() {
-# 远程更新处理固件
-if [ "${UPDATE_FIRMWARE_ONLINE}" == "true" ]; then
-  cd ${HOME_PATH}
-  source $UPGRADE_SH && Diy_Part3
-fi
-# 编译完毕后,整理固件
-cd ${FIRMWARE_PATH}
-# 打包所有ipk或者apk插件
-if find "${HOME_PATH}/bin/packages/" -type f -name "*.ipk" | grep -q .; then
-    mkdir -p ipk
-    find "${HOME_PATH}/bin/packages/" -type f -name "*.ipk" -exec mv {} ipk/ \;
-elif find "${HOME_PATH}/bin/packages/" -type f -name "*.apk" | grep -q .; then
-    mkdir -p apk
-    find "${HOME_PATH}/bin/packages/" -type f -name "*.apk" -exec mv {} apk/ \;
-fi
-if [ -d "ipk" ]; then
-    sync
-    tar -czf ipk.tar.gz ipk
-    sync
-    rm -rf ipk
-elif [ -d "apk" ]; then
-    sync
-    tar -czf apk.tar.gz apk
-    sync
-    rm -rf apk
-fi
+  local file target pattern package_type
+  : "${FIRMWARE_PATH:?FIRMWARE_PATH is required}"
+  [[ -d "${FIRMWARE_PATH}" ]] || return 1
+  if [[ "${UPDATE_FIRMWARE_ONLINE:-false}" == true ]]; then
+    cd "${HOME_PATH}" || return 1
+    source "${UPGRADE_SH}" || return 1
+    Diy_Part3 || return 1
+  fi
+  cd "${FIRMWARE_PATH}" || return 1
+  if [[ -d "${HOME_PATH}/bin/packages" ]]; then
+    for package_type in ipk apk; do
+      if find "${HOME_PATH}/bin/packages" -type f -name "*.${package_type}" -print -quit | grep -q .; then
+        mkdir -p "$package_type" || return 1
+        find "${HOME_PATH}/bin/packages" -type f -name "*.${package_type}" \
+          -exec cp -t "$package_type/" -- {} + || return 1
+        tar -czf "${package_type}.tar.gz" "$package_type" || return 1
+        rm -rf -- "${FIRMWARE_PATH:?}/${package_type}" || return 1
+      fi
+    done
+  fi
 
-if [[ -n "$(ls -1 |grep -E 'immortalwrt')" ]]; then
-  rename "s/^immortalwrt/openwrt/" *
-  sed -i 's/immortalwrt/openwrt/g' `egrep "immortalwrt" -rl ./`
-fi
-TIME g "整理前的全部文件"
-ls -1
-for X in $(cat ${CLEAR_PATH} |sed "s/.*${TARGET_BOARD}//g"); do
-  rm -rf *"$X"*
-done
-TIME g "整理后的文件"
-ls -1
-if ! echo "$TARGET_BOARD" | grep -Eq 'armvirt|armsr'; then
-  rename "s/^openwrt/${GUJIAN_DATE}-${SOURCE}-${LUCI_EDITION}-${LINUX_KERNEL}/" *
-  TIME g "更改名称后的固件，也是最终上传使用的"
+  # Image headers, payloads and metadata must remain byte-for-byte unchanged.
+  shopt -s nullglob
+  for file in immortalwrt*; do
+    target="openwrt${file#immortalwrt}"
+    [[ ! -e "$target" ]] || { echo "产物名称冲突: $target" >&2; return 1; }
+    mv -- "$file" "$target" || return 1
+  done
+  shopt -u nullglob
+  TIME g '整理前的全部文件'
   ls -1
-fi
-
-echo "DATE=$(date "+%Y%m%d%H%M%S")" >> ${GITHUB_ENV}
-echo "TONGZHI_DATE=$(date +%Y年%m月%d日)" >> ${GITHUB_ENV}
-echo "FIRMWARE_DATE=$(date +%Y-%m%d-%H%M)" >> ${GITHUB_ENV}
+  if [[ -f "${CLEAR_PATH:-}" ]]; then
+    while IFS= read -r pattern || [[ -n "$pattern" ]]; do
+      [[ -n "$pattern" && "$pattern" != \#* ]] || continue
+      if [[ "$pattern" == *"${TARGET_BOARD}"* ]]; then
+        pattern="${pattern##*"${TARGET_BOARD}"}"
+      fi
+      [[ -n "$pattern" ]] || { echo '拒绝空的产物清理规则' >&2; return 1; }
+      for file in *; do
+        [[ -e "$file" ]] || continue
+        if [[ "$file" == *"$pattern"* ]]; then
+          rm -rf -- "${FIRMWARE_PATH:?}/$file" || return 1
+        fi
+      done
+    done < "${CLEAR_PATH}"
+  fi
+  if [[ ! "${TARGET_BOARD}" =~ ^(armvirt|armsr)$ ]]; then
+    shopt -s nullglob
+    for file in openwrt*; do
+      target="${GUJIAN_DATE}-${SOURCE}-${LUCI_EDITION}-${LINUX_KERNEL}${file#openwrt}"
+      [[ ! -e "$target" ]] || { echo "产物名称冲突: $target" >&2; return 1; }
+      mv -- "$file" "$target" || return 1
+    done
+    shopt -u nullglob
+  fi
+  {
+    echo "DATE=$(date +%Y%m%d%H%M%S)"
+    echo "TONGZHI_DATE=$(date +%Y年%m月%d日)"
+    echo "FIRMWARE_DATE=$(date +%Y-%m%d-%H%M)"
+  } >> "${GITHUB_ENV}"
 }
-
-

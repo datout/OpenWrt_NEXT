@@ -1,79 +1,41 @@
-# next 分支测试清单 — V1.1.0-beta17
+# OpenWrt_NEXT 实编验收清单
 
-Beta8 不再重构编译核心，重点收紧 GitHub Actions、ImmortalWrt host 依赖、AutoUpdate 发布顺序和第三方 Action 稳定性。
+本地检查已通过；下列 GitHub Runner 构建和设备验证仍需实际执行，不能由 Shell 语法检查替代。
 
-## 1. 项目自检
+## 首次运行
 
-- 必须整体 Success
-- Actionlint 存在历史观察项时只应出现黄色 Warning，不应再出现红色 `Process completed with exit code 1`
-- beta8 自检需确认 debugger/free-disk/cachewrtbuild/AutoUpdate release-action 已固定到指定 commit
-- AutoUpdate 步骤必须是先发布、后清理
+- [ ] 设置本仓库的 REPO_TOKEN；按需设置通知密钥。
+- [ ] 项目自检成功，包含行为回归、同步合并和 Actionlint。
+- [ ] LEDE x86_64 与 ImmortalWrt 24.10 x86_64 默认参数构建成功。
+- [ ] 再测试 ImmortalWrt 25.12、一个 MT798x 设备和 armsr。
 
-## 2. ImmortalWrt node host 依赖
+## Cloudflare Web 终端
 
-当 packages feed 中 Makefile 引用 `node-yarn/host` 或 `node-pnpm/host`，而当前 feed 又没有对应目录时，应自动补充：
+- [ ] SSH_ACTION=false 时不启动调试。
+- [ ] SSH_ACTION=true 时只有 Web2/Cloudflare 地址，不安装或启动 tmate。
+- [ ] `cd openwrt && make menuconfig` 可用，保存配置后执行 exit 能继续。
+- [ ] 离线超时能继续；退出后 ttyd/cloudflared 被清理，第一阶段正常结束。
+- [ ] 通知仅发 Cloudflare 地址，未配置通知时不影响构建。
 
-```text
-package/compat/node-yarn
-package/compat/node-pnpm
-```
+## 两阶段与失败处理
 
-ImmortalWrt `make menuconfig` 不应再出现 cloudreve/filebrowser/sub-web 缺失 `node-yarn/host` / `node-pnpm/host` 的 warning。
+- [ ] 最终 seed 能回放，第二阶段检出精确 SEED_COMMIT，标题带 HANDOFF_ID。
+- [ ] 故意让 DIY 返回非零，任务失败且不发布。
+- [ ] 下载、补丁、defconfig 或固件校验失败都不发布。
+- [ ] x86_64 seed 最终仍是 x86/64，Legacy/EFI 选择未被覆盖。
 
-## 3. LEDE + ImmortalWrt 回归
+## 发布与升级
 
-两个源都需确认：
+- [ ] `next` / `refactor/*` 分支始终保存 Artifact，不发布正式 Release/在线更新。
+- [ ] 独立 packaging 遵循同样的分支限制。
+- [ ] 产物非空、压缩包可校验，sha256sums 完整且下载后匹配。
+- [ ] 同源码不同分支生成不同 AutoUpdate tag；清理只影响本通道、本机型、已上传替代资产的启动模式。
+- [ ] x86 UEFI/Legacy 的镜像选择和最终刷写保护在设备上通过。
+- [ ] 老设备手动刷入一次新固件后，再测试新仓库通道的保留配置升级。
+- [ ] 默认不生成 ESXi；显式启用时只转换 squashfs EFI combined。
 
-- Web2 / Telegram 正常，命令完整显示 `cd openwrt && make menuconfig`
-- seed/savedefconfig 回放正常
-- 第二阶段精确 SEED_COMMIT 正常
-- Beta7 datout priority + `dl/` + ccache 行为不变
-- 正式编译成功
-- build-manifest Artifact 正常
+## 配置与同步
 
-## 4. AutoUpdate 发布回归
-
-`next` 分支仍由 `SAFE_BRANCH_MODE=true` 强制禁止 Release / AutoUpdate 上传，因此 Beta8 先验证 Workflow 顺序和静态自检。
-
-合并 main 前再实际验证：
-
-```text
-上传新 AutoUpdate 固件
-        ↓
-上传成功
-        ↓
-清理同机型旧资产
-        ↓
-本次新固件不能被误删
-```
-
-## 5. 本轮继续冻结
-
-- 两阶段交接的 seed / SEED_COMMIT 核心协议（本轮仅修正可观测性与超时）
-- seed_finalize / savedefconfig
-- 固件命名
-- 编译失败诊断
-- build-manifest schema
-- Beta7 feeds priority 和 `dl/` 缓存 key
-
-## 6. 第一阶段交接状态回归
-
-针对第一阶段已触发第二阶段、但 GitHub UI 仍长期显示“统一源码构建入口”运行中的问题：
-
-- SSH menuconfig、最终 seed、配置快照上传、触发第二阶段必须显示为独立顶层步骤
-- `need` composite 内不再嵌套 debugger 或 upload-artifact
-- 六套源码入口不再调用 `build-entry` composite；必须由 Workflow 顶层直接执行 `.github/scripts/build-entry.sh`。
-- 第一阶段不使用 `actions/checkout@v5`，改用仓库内普通 Git fetch/checkout，使用与 actions/checkout 相同的 Basic Authorization 头并固定检出 `GITHUB_SHA`；第二阶段保留原有 checkout。
-- SSH menuconfig 退出后必须清理 tmate 调试进程；不得残留 `tmate` 后台进程影响第一阶段 Job 收尾。
-- 第二阶段标题必须携带第一阶段 run number 与唯一 `HANDOFF_ID`
-- GitHub dispatch 请求最多等待 60 秒，不得无限卡住
-- dispatch 兼容 HTTP 200（返回运行地址）与历史 HTTP 204
-- 网络在服务端接收 POST 后断开时，只查询确认已有第二阶段，不盲目重发 POST，避免重复编译
-- 第二阶段已出现后，第一阶段应在数分钟内正常结束为 Success
-
-## Runner 环境回归
-
-- [ ] 日志显示工作目录为 `/workdir`，不得出现 `mkdir -p /`、`chown ... /` 或 `/openwrt`。
-- [ ] “全部依赖安装完毕”后依次显示“编译依赖脚本执行完成”“时区设置完成”“编译工作目录已准备”。
-- [ ] 部署环境步骤正常结束并进入下载源码。
-- [ ] 编译期间 Runner 不再出现无日志失联；如仍失联，保留完整日志继续区分 GitHub 平台故障与 OOM。
+- [ ] 首次启动设置管理密码，并检查 AdGuardHome 用户、上游 DNS 和监听地址。
+- [ ] IPv4-only、IPv6、旁路由 IPv6 与 firewall auto/fw3/fw4 在所用源码组合下生效。
+- [ ] Sync upstream 保留 NEXT 的 common/工作流修改；发生冲突时不推送。

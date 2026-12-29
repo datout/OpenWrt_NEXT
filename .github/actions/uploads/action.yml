@@ -3,6 +3,10 @@ description: '上传固件 Artifacts、发布 Release 并发送完成通知'
 runs:
   using: "composite"
   steps:
+    - name: 校验上传产物
+      shell: bash
+      run: bash "${GITHUB_WORKSPACE}/common/custom/verify_artifacts.sh"
+
     - name: 整理上传固件的名称
       shell: bash
       run: |
@@ -25,6 +29,7 @@ runs:
       uses: actions/upload-artifact@v7
       with:
         name: ${{ env.SHANGCHUAN_MINGCHEN }}-firmware-${{ env.FIRMWARE_DATE }}
+        if-no-files-found: error
         path: ${{ env.FIRMWARE_PATH }}
 
     - name: 记录 Artifacts 上传结果
@@ -35,7 +40,7 @@ runs:
         echo "SHANG_MESSAGE=、上传Artifacts" >> ${GITHUB_ENV}
 
     - name: 生成 Release 说明（含插件列表）
-      if: env.UPLOAD_RELEASE == 'true'
+      if: github.ref == 'refs/heads/main' && env.SAFE_BRANCH_MODE == 'false' && env.UPLOAD_RELEASE == 'true'
       shell: bash
       run: |
         set -e
@@ -103,24 +108,26 @@ runs:
 
     - name: 发布普通固件 Release
       id: fabu
-      if: env.UPLOAD_RELEASE == 'true' && env.RR_RELEASE == 'a'
+      if: github.ref == 'refs/heads/main' && env.SAFE_BRANCH_MODE == 'false' && env.UPLOAD_RELEASE == 'true' && env.RR_RELEASE == 'a'
       uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
       with:
         name: ${{ env.SHANGCHUAN_MINGCHEN }}
         tag: a${{ env.DATE }}
         token: ${{ env.REPO_TOKEN }}
+        artifactErrorsFailBuild: true
         allowUpdates: true
         body: ${{ env.RELEASE_BODY }}
         artifacts: "${{ env.FIRMWARE_PATH }}/*"
 
     - name: 发布打包固件 Release
       id: nfabu
-      if: env.UPLOAD_RELEASE == 'true' && env.RR_RELEASE == 'b'
+      if: github.ref == 'refs/heads/main' && env.SAFE_BRANCH_MODE == 'false' && env.UPLOAD_RELEASE == 'true' && env.RR_RELEASE == 'b'
       uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
       with:
         name: ${{ env.amlogic_model }}
         tag: a${{ env.DATE }}
         token: ${{ env.REPO_TOKEN }}
+        artifactErrorsFailBuild: true
         allowUpdates: true
         artifacts: "${{ env.FIRMWARE_PATH }}/*"
         body: ${{ env.RELEASE_BODY }}

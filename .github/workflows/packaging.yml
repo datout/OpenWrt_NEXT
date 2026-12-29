@@ -257,6 +257,10 @@ jobs:
         echo "date=$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
         echo "Tongzhi_Date=$(date +%Y年%m月%d日)" >> ${GITHUB_ENV}
 
+    - name: 应用分支发布策略
+      shell: bash
+      run: bash "${GITHUB_WORKSPACE}/common/custom/publication_policy.sh"
+
     - name: 部署编译环境
       env:
         DEBIAN_FRONTEND: noninteractive
@@ -269,8 +273,8 @@ jobs:
     - name: 拉取rootfs.tar.gz
       working-directory: /workdir
       run: |
-        mkdir -p ${GITHUB_WORKSPACE}/openwrt/bin/targets
-        ln -sf /workdir/openwrt ${GITHUB_WORKSPACE}/openwrt
+        mkdir -p /workdir/openwrt/bin/targets
+        ln -sfn /workdir/openwrt "${GITHUB_WORKSPACE}/openwrt"
         echo "HOME_PATH=${GITHUB_WORKSPACE}/openwrt" >> $GITHUB_ENV
         echo "FIRMWARE_PATH=${GITHUB_WORKSPACE}/openwrt/bin/targets" >> $GITHUB_ENV
 

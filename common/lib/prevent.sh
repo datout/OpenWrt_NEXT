@@ -1,52 +1,14 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # package conflict/prevention helper; sourced by common.sh.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/options.sh"
 
 function Diy_prevent() {
 TIME y "正在执行：判断插件有否冲突减少编译错误"
 cd ${HOME_PATH}
-make defconfig > /dev/null 2>&1
-# --- 强制 fw3/fw4 互斥（防止 make defconfig 回填） ---
-if [[ "${Enable_FW4}" == "1" ]]; then
-  sed -i \
-    -e '/^CONFIG_PACKAGE_firewall4=/d' \
-    -e '/^# CONFIG_PACKAGE_firewall4 is not set/d' \
-    -e '/^CONFIG_PACKAGE_firewall=/d' \
-    -e '/^# CONFIG_PACKAGE_firewall is not set/d' \
-    -e '/^CONFIG_PACKAGE_nftables=/d' \
-    -e '/^CONFIG_PACKAGE_rpcd-mod-nft=/d' \
-    -e '/^CONFIG_PACKAGE_luci-lib-nftables=/d' \
-    -e '/^CONFIG_PACKAGE_kmod-nft-tproxy=/d' \
-    -e '/^CONFIG_PACKAGE_kmod-nft-socket=/d' \
-    "${HOME_PATH}/.config"
-
-  cat >> "${HOME_PATH}/.config" <<'EOF'
-CONFIG_PACKAGE_firewall4=y
-# CONFIG_PACKAGE_firewall is not set
-CONFIG_PACKAGE_nftables=y
-CONFIG_PACKAGE_rpcd-mod-nft=y
-CONFIG_PACKAGE_luci-lib-nftables=y
-CONFIG_PACKAGE_kmod-nft-tproxy=y
-CONFIG_PACKAGE_kmod-nft-socket=y
-EOF
-else
-  sed -i \
-    -e '/^CONFIG_PACKAGE_firewall4=/d' \
-    -e '/^# CONFIG_PACKAGE_firewall4 is not set/d' \
-    -e '/^CONFIG_PACKAGE_nftables=/d' \
-    -e '/^CONFIG_PACKAGE_rpcd-mod-nft=/d' \
-    -e '/^CONFIG_PACKAGE_luci-lib-nftables=/d' \
-    -e '/^CONFIG_PACKAGE_kmod-nft-tproxy=/d' \
-    -e '/^CONFIG_PACKAGE_kmod-nft-socket=/d' \
-    -e '/^CONFIG_PACKAGE_firewall=/d' \
-    -e '/^# CONFIG_PACKAGE_firewall is not set/d' \
-    "${HOME_PATH}/.config"
-
-  cat >> "${HOME_PATH}/.config" <<'EOF'
-CONFIG_PACKAGE_firewall=y
-# CONFIG_PACKAGE_firewall4 is not set
-EOF
-fi
+make defconfig || return 1
+apply_firewall_selection || return 1
+apply_network_packages || return 1
 
 
 if [[ `grep -c "CONFIG_PACKAGE_luci-app-ipsec-server=y" ${HOME_PATH}/.config` -eq '1' ]]; then
@@ -170,13 +132,7 @@ elif [[ `grep -c "CONFIG_PACKAGE_samba4-server=y" ${HOME_PATH}/.config` -eq '1' 
   echo "# CONFIG_PACKAGE_samba4-utils is not set" >> ${HOME_PATH}/.config
 fi
 
-if [[ `grep -c "CONFIG_PACKAGE_luci-app-dockerman=y" ${HOME_PATH}/.config` -eq '0' ]] || [[ `grep -c "CONFIG_PACKAGE_luci-app-docker=y" ${HOME_PATH}/.config` -eq '0' ]]; then
-  echo "# CONFIG_PACKAGE_luci-lib-docker is not set" >> ${HOME_PATH}/.config
-  echo "# CONFIG_PACKAGE_luci-i18n-dockerman-zh-cn is not set" >> ${HOME_PATH}/.config
-  echo "# CONFIG_PACKAGE_docker is not set" >> ${HOME_PATH}/.config
-  echo "# CONFIG_PACKAGE_dockerd is not set" >> ${HOME_PATH}/.config
-  echo "# CONFIG_PACKAGE_runc is not set" >> ${HOME_PATH}/.config
-fi
+# Preserve explicit Docker backend selections; Kconfig resolves dependencies.
 
 if [[ `grep -c "CONFIG_PACKAGE_luci-theme-argon=y" ${HOME_PATH}/.config` -eq '1' ]]; then
   pmg="$(date +%M | grep -o '.$').jpg"
@@ -348,7 +304,7 @@ if [[ `grep -c "CONFIG_TARGET_ROOTFS_EXT4FS=y" ${HOME_PATH}/.config` -eq '1' ]];
 fi
 
 cd ${HOME_PATH}
-make defconfig > /dev/null 2>&1
+make defconfig || return 1
 ./scripts/diffconfig.sh > ${CONFIG_TXT}
 
 d="CONFIG_CGROUPFS_MOUNT_KERNEL_CGROUPS=y,CONFIG_DOCKER_CGROUP_OPTIONS=y,CONFIG_DOCKER_NET_MACVLAN=y,CONFIG_DOCKER_STO_EXT4=y, \
@@ -370,6 +326,7 @@ sed -i '/^$/d' "${CONFIG_TXT}"
 # 前面修改的文件改回去
 sed -i -E '/^\t/! s/^ +//' "${DEFAULT_PATH}"
 ! grep -q "exit 0" "$DEFAULT_PATH" && sed -i '$a\exit 0' "${DEFAULT_PATH}"
+return 0
 }
 
 

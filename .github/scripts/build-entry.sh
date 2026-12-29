@@ -204,8 +204,6 @@ elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
     REPO_BRANCH="${BUILD_REPO_BRANCH:-${REPO_BRANCH:-}}"
     CONFIG_FILE="${BUILD_CONFIG_FILE:-${CONFIG_FILE:-}}"
     INFORMATION_NOTICE="${BUILD_INFORMATION_NOTICE:-${INFORMATION_NOTICE:-}}"
-    KEEP_WORKFLOWS="${BUILD_KEEP_WORKFLOWS:-${KEEP_WORKFLOWS:-}}"
-    KEEP_RELEASES="${BUILD_KEEP_RELEASES:-${KEEP_RELEASES:-}}"
     SSH_ACTION="${BUILD_SSH_ACTION:-${SSH_ACTION:-}}"
     UPLOAD_FIRMWARE="${BUILD_UPLOAD_FIRMWARE:-${UPLOAD_FIRMWARE:-}}"
     UPLOAD_RELEASE="${BUILD_UPLOAD_RELEASE:-${UPLOAD_RELEASE:-}}"
@@ -221,8 +219,6 @@ fi
 write_env SOURCE_CODE "${SOURCE_CODE:-}"
 write_env REPO_BRANCH "${REPO_BRANCH:-}"
 write_env INFORMATION_NOTICE "${INFORMATION_NOTICE:-}"
-write_env KEEP_WORKFLOWS "${KEEP_WORKFLOWS:-}"
-write_env KEEP_RELEASES "${KEEP_RELEASES:-}"
 write_env SSH_ACTION "${SSH_ACTION:-}"
 write_env UPLOAD_FIRMWARE "${UPLOAD_FIRMWARE:-}"
 write_env UPLOAD_RELEASE "${UPLOAD_RELEASE:-}"
@@ -247,8 +243,9 @@ write_env BUILD_SETTINGS "${COMPILE_PATH}/settings.ini"
 write_env MYCONFIG_FILE "${COMPILE_PATH}/seed/${CONFIG_FILE}"
 
 # 非 main 分支安全模式。
-if [[ "${GITHUB_REF_NAME}" != "main" ]]; then
+if [[ "${GITHUB_REF_NAME}" != "main" || "${GITHUB_REF_TYPE:-branch}" != branch ]]; then
   write_env SAFE_BRANCH_MODE true
+  write_env UPLOAD_FIRMWARE true
   write_env UPLOAD_RELEASE false
   write_env UPDATE_FIRMWARE_ONLINE false
   echo "::notice title=测试分支安全模式::当前分支 ${GITHUB_REF_NAME}：已强制关闭 Release 发布和在线更新云端上传，不影响 main。"

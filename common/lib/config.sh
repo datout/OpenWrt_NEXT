@@ -5,9 +5,9 @@
 function _validate_immortalwrt_x86_seed() {
   local config_path="$1"
 
-  [[ "${SOURCE_CODE:-}" == "IMMORTALWRT" && "${CONFIG_FILE:-}" == "x86_64" ]] || return 0
+  [[ "${CONFIG_FILE:-}" == "x86_64" ]] || return 0
   [[ -s "${config_path}" ]] || {
-    TIME r "ImmortalWrt x86_64 seed不存在或为空：${config_path}"
+    TIME r "${SOURCE_CODE:-OpenWrt} x86_64 seed不存在或为空：${config_path}"
     return 1
   }
 
@@ -15,8 +15,8 @@ function _validate_immortalwrt_x86_seed() {
   # defaults beneath CONFIG_TARGET_x86.  The seed only needs to preserve
   # the non-default board selection; the effective subtarget/device is
   # verified after make defconfig expands the seed.
-  if ! grep -qx 'CONFIG_TARGET_x86=y' "${config_path}"; then
-    TIME r "ImmortalWrt x86_64 seed缺少必要目标锚点：CONFIG_TARGET_x86=y"
+  if [[ "${SOURCE_CODE:-}" == IMMORTALWRT ]] && ! grep -qx 'CONFIG_TARGET_x86=y' "${config_path}"; then
+    TIME r "${SOURCE_CODE:-OpenWrt} x86_64 seed缺少必要目标锚点：CONFIG_TARGET_x86=y"
     TIME r "拒绝继续，避免 make defconfig 回落到其他默认 target（例如 mediatek/filogic）"
     return 1
   fi
@@ -33,9 +33,9 @@ function _validate_immortalwrt_x86_target() {
   )
   local -a missing_symbols=()
 
-  [[ "${SOURCE_CODE:-}" == "IMMORTALWRT" && "${CONFIG_FILE:-}" == "x86_64" ]] || return 0
+  [[ "${CONFIG_FILE:-}" == "x86_64" ]] || return 0
   [[ -s "${config_path}" ]] || {
-    TIME r "ImmortalWrt x86_64 ${context}不存在或为空：${config_path}"
+    TIME r "${SOURCE_CODE:-OpenWrt} x86_64 ${context}不存在或为空：${config_path}"
     return 1
   }
 
@@ -44,7 +44,7 @@ function _validate_immortalwrt_x86_target() {
   done
 
   if (( ${#missing_symbols[@]} > 0 )); then
-    TIME r "ImmortalWrt x86_64 ${context}缺少目标架构：${missing_symbols[*]}"
+    TIME r "${SOURCE_CODE:-OpenWrt} x86_64 ${context}缺少目标架构：${missing_symbols[*]}"
     TIME r "拒绝继续，避免 make defconfig 回落到其他默认 target（例如 mediatek/filogic）"
     return 1
   fi
@@ -54,8 +54,8 @@ function Diy_partsh() {
 TIME y "正在执行：自定义文件"
 cd ${HOME_PATH}
 # 运行自定义文件
-${DIY_PT1_SH}
-./scripts/feeds update -a &>/dev/null
+"${DIY_PT1_SH}" || return $?
+./scripts/feeds update -a || return $?
 }
 
 
@@ -122,18 +122,18 @@ if [[ "${SOURCE_CODE}" == "IMMORTALWRT" ]] && [[ "${REPO_BRANCH}" != "master" ]]
 fi
 
 # 更新和安装feeds
-./scripts/feeds install -a &>/dev/null
-./scripts/feeds install -a
+./scripts/feeds install -a || return 1
 
 # 使用自定义配置文件
-[[ -f "$MYCONFIG_FILE" ]] && cp -Rf $MYCONFIG_FILE .config
+[[ -s "$MYCONFIG_FILE" ]] || return 1
+cp -f "$MYCONFIG_FILE" .config || return 1
 }
 
 
 function Diy_profile() {
 TIME y "正在执行：识别源码编译为何机型"
 cd ${HOME_PATH}
-make defconfig > /dev/null 2>&1
+make defconfig || return 1
 _validate_immortalwrt_x86_target "${HOME_PATH}/.config" "最终 .config" || exit 1
 variable TARGET_BOARD="$(awk -F '[="]+' '/TARGET_BOARD/{print $2}' ${HOME_PATH}/.config)"
 variable TARGET_SUBTARGET="$(awk -F '[="]+' '/TARGET_SUBTARGET/{print $2}' ${HOME_PATH}/.config)"

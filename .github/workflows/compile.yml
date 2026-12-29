@@ -37,8 +37,6 @@ env:
   REPO_BRANCH: ${{ fromJSON(inputs.BUILD_CONTEXT).REPO_BRANCH }}
   CONFIG_FILE: ${{ fromJSON(inputs.BUILD_CONTEXT).CONFIG_FILE }}
   INFORMATION_NOTICE: ${{ fromJSON(inputs.BUILD_CONTEXT).INFORMATION_NOTICE }}
-  KEEP_WORKFLOWS: ${{ fromJSON(inputs.BUILD_CONTEXT).KEEP_WORKFLOWS }}
-  KEEP_RELEASES: ${{ fromJSON(inputs.BUILD_CONTEXT).KEEP_RELEASES }}
   UPLOAD_FIRMWARE: ${{ fromJSON(inputs.BUILD_CONTEXT).UPLOAD_FIRMWARE }}
   UPLOAD_RELEASE: ${{ fromJSON(inputs.BUILD_CONTEXT).UPLOAD_RELEASE }}
   CACHEWRTBUILD_SWITCH: ${{ fromJSON(inputs.BUILD_CONTEXT).CACHEWRTBUILD_SWITCH }}
@@ -58,6 +56,8 @@ jobs:
 
     steps:
     - name: 校验并显示两阶段构建上下文
+      env:
+        SEED_COMMIT: ${{ inputs.SEED_COMMIT }}
       shell: bash
       run: |
         set -euo pipefail
@@ -67,11 +67,11 @@ jobs:
             exit 1
           fi
         done
-        if [[ -z "${{ inputs.SEED_COMMIT }}" ]]; then
+        if [[ ! "${SEED_COMMIT}" =~ ^[0-9a-fA-F]{40}$ ]]; then
           echo "::error::缺少 SEED_COMMIT"
           exit 1
         fi
-        echo "配置来源提交: ${{ inputs.SEED_COMMIT }}"
+        echo "配置来源提交: ${SEED_COMMIT}"
         echo "源码类型: ${FOLDER_NAME} / ${SOURCE_CODE}"
         echo "源码分支: ${REPO_BRANCH}"
         echo "配置文件: ${CONFIG_FILE}"
@@ -208,8 +208,8 @@ jobs:
             echo
             echo "| 项目 | 当前状态 |"
             echo "| --- | --- |"
-            echo "| Fork | \\`${LOCAL_COMMIT:0:12}\\` |"
-            echo "| upstream | \\`${UPSTREAM_COMMIT:0:12}\\` |"
+            printf '| Fork | `%s` |\n' "${LOCAL_COMMIT:0:12}"
+            printf '| upstream | `%s` |\n' "${UPSTREAM_COMMIT:0:12}"
             echo "| 领先 | ${AHEAD} 个提交 |"
             echo "| 落后 | **${BEHIND} 个提交** |"
             echo
@@ -408,7 +408,6 @@ jobs:
       uses: ./.github/actions/aarch
 
     - name: 整理固件输出
-      continue-on-error: true
       if: steps.compile.outcome == 'success'
       run: |
         cd openwrt
@@ -420,8 +419,10 @@ jobs:
       run: |
         bash "${GITHUB_WORKSPACE}/common/custom/esxi_vmdk.sh"
 
+    - name: 校验固件并生成完整校验清单
+      run: bash "${GITHUB_WORKSPACE}/common/custom/verify_artifacts.sh"
+
     - name: 发布在线更新固件
-      continue-on-error: true
       if: steps.compile.outcome == 'success' && env.UPDATE_FIRMWARE_ONLINE == 'true'
       uses: ./.github/actions/cloud
         

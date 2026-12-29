@@ -104,8 +104,8 @@ restore_factory_settings() {
 # 在线更新固件或转换固件
 upgrade_firmware() {
   TIME b "正在执行在线更新或转换固件操作..."
-  AutoUpgrade -u
-  exit 0
+  autoupdate -u
+  return $?
 }
 
 # 菜单函数
@@ -159,7 +159,7 @@ show_menu_with_upgrade() {
 }
 
 # 主程序入口
-if [ -f '/usr/bin/AutoUpgrade' ]; then
+if command -v autoupdate >/dev/null 2>&1; then
   show_menu_with_upgrade
 else
   show_menu

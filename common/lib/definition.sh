@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # final system/profile definition helper; sourced by common.sh.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/options.sh"
 
 function _side_router_uses_uci_defaults() {
   [[ "${SOURCE_CODE:-}" == "IMMORTALWRT" && "${side_router_modern:-0}" == "1" ]]
@@ -89,7 +90,8 @@ EOF
 
 function Diy_definition() {
 cd ${HOME_PATH}
-source "${DIY_PT2_SH}"
+source "${DIY_PT2_SH}" || return 1
+network_mode="$(resolve_network_mode)"
 # 获取源码文件的IP
 lan="/set network.\$1.netmask/a"
 side_lan="$lan"
@@ -292,12 +294,7 @@ else
    echo "不进行,TTYD免账户登录"
 fi
 
-if [[ "${Password_free_login}" == "1" ]]; then
-   sed -i '/CYXluq4wUazHjmCDBCqXF/d' "${ZZZ_PATH}"
-   echo "固件免密登录设置完成"
-else
-   echo "不进行,固件免密登录设置"
-fi
+apply_password_policy "${FILES_PATH}" "${ZZZ_PATH}" || return 1
 
 if [[ "${Disable_53_redirection}" == "1" ]]; then
    sed -i '/to-ports 53/d' "${ZZZ_PATH}"
@@ -362,10 +359,10 @@ CONFIG_PACKAGE_kmod-fuse=y
 cp -Rf "$LINSHI_COMMON/Share/block/10-mount" "${HOME_PATH}/files/etc/hotplug.d/block/10-mount"
 fi
 
-if _lede_side_router_ipv6_enabled; then
+if [[ "$network_mode" == lede-side-router ]]; then
   echo "启用 LEDE 旁路由 IPv6（iKuai + OpenWrt）"
   _write_lede_side_router_ipv6_defaults
-elif [[ "${Enable_IPV6_function}" == "1" ]]; then
+elif [[ "$network_mode" == ipv6 ]]; then
   echo "编译IPV6固件"
   echo "
     uci set network.lan.ip6assign='64'
@@ -379,7 +376,7 @@ elif [[ "${Enable_IPV6_function}" == "1" ]]; then
     uci set dhcp.@dnsmasq[0].filter_aaaa='0'
     uci commit dhcp
   " >> "${DEFAULT_PATH}"
-elif [[ "${Create_Ipv6_Lan}" == "1" ]]; then
+elif [[ "$network_mode" == ipv6-lan ]]; then
   echo "爱快+OP双系统时,爱快接管IPV6,在OP创建IPV6的lan口接收IPV6信息"
   echo "
     uci delete network.lan.ip6assign
@@ -402,7 +399,7 @@ elif [[ "${Create_Ipv6_Lan}" == "1" ]]; then
     ${set_add}
     uci commit firewall
   " >> "${DEFAULT_PATH}"
-elif [[ "${Enable_IPV4_function}" == "1" ]]; then
+elif [[ "$network_mode" == ipv4 ]]; then
   echo "编译IPV4固件"
   echo "
     uci delete network.globals.ula_prefix
@@ -420,61 +417,7 @@ elif [[ "${Enable_IPV4_function}" == "1" ]]; then
   " >> "${DEFAULT_PATH}"
 fi
 
-if _lede_side_router_ipv6_enabled; then
-echo '
-CONFIG_PACKAGE_luci-proto-ipv6=y
-CONFIG_PACKAGE_ip6tables=y
-CONFIG_PACKAGE_dnsmasq_full_dhcpv6=y
-CONFIG_PACKAGE_odhcp6c=y
-CONFIG_PACKAGE_odhcpd-ipv6only=y
-CONFIG_IPV6=y
-' >> ${HOME_PATH}/.config
-elif [[ "${Enable_IPV6_function}" == "1" ]]; then
-echo '
-CONFIG_PACKAGE_ipv6helper=y
-CONFIG_PACKAGE_ip6tables=y
-CONFIG_PACKAGE_dnsmasq_full_dhcpv6=y
-CONFIG_PACKAGE_odhcp6c=y
-CONFIG_PACKAGE_odhcpd-ipv6only=y
-CONFIG_IPV6=y
-CONFIG_PACKAGE_6rd=y
-CONFIG_PACKAGE_6to4=y
-' >> ${HOME_PATH}/.config
-fi
-
-if ! _lede_side_router_ipv6_enabled && [[ "${Create_Ipv6_Lan}" == "1" ]]; then
-echo '
-CONFIG_PACKAGE_ipv6helper=y
-CONFIG_PACKAGE_ip6tables=y
-CONFIG_PACKAGE_dnsmasq_full_dhcpv6=y
-CONFIG_PACKAGE_odhcp6c=y
-CONFIG_PACKAGE_odhcpd-ipv6only=y
-CONFIG_IPV6=y
-CONFIG_PACKAGE_6rd=y
-CONFIG_PACKAGE_6to4=y
-' >> ${HOME_PATH}/.config
-fi
-
-if [[ "${Enable_IPV4_function}" == "1" ]] && \
-[[ "${SIDE_ROUTER_IPV6:-false}" != "true" && "${SIDE_ROUTER_IPV6:-0}" != "1" ]] && \
-[[ "${REPO_BRANCH}" =~ ^(main|master|2410|(openwrt-)?(19\.07|23\.05|24\.10))$ ]]; then
-echo '
-# CONFIG_PACKAGE_ipv6helper is not set
-# CONFIG_PACKAGE_ip6tables is not set
-# CONFIG_PACKAGE_dnsmasq_full_dhcpv6 is not set
-# CONFIG_PACKAGE_odhcp6c is not set
-# CONFIG_PACKAGE_odhcpd-ipv6only is not set
-# CONFIG_IPV6 is not set
-# CONFIG_PACKAGE_6rd is not set
-# CONFIG_PACKAGE_6to4 is not set
-' >> ${HOME_PATH}/.config
-else
-echo '
-CONFIG_IPV6=y
-CONFIG_PACKAGE_odhcp6c=y
-CONFIG_PACKAGE_odhcpd-ipv6only=y
-' >> ${HOME_PATH}/.config
-fi
+apply_network_packages || return 1
 
 
 if [[ "${Delete_unnecessary_items}" == "1" ]]; then
@@ -518,189 +461,28 @@ EOF
 [[ -n "${kernel_usage}" ]] && echo "kernel_usage=${kernel_usage}" >> ${GITHUB_ENV}
 [[ -n "${amlogic_model}" ]] && echo "builder_name=ophub" >> ${GITHUB_ENV}
 
-# adguardhome增加核心
-ARCH_TYPE=$(grep "CONFIG_ARCH=\"" "${HOME_PATH}/.config" | cut -d '"' -f 2)
-# 层级式判断架构类型
-case "$ARCH_TYPE" in
-    "x86_64")
-        Arch="linux_amd64"
-        echo "CPU架构：amd64" ;;
-    "i386")
-        Arch="linux_386"
-        echo "CPU架构：X86 32" ;;
-    "aarch64")
-        Arch="linux_arm64"
-        echo "CPU架构：arm64" ;;
-    "arm")
-        if grep -q "CONFIG_ARM_V8=y" "${HOME_PATH}/.config"; then
-            Arch="linux_arm64"
-            echo "CPU架构：arm64"
-        elif grep -q "CONFIG_arm_v7=y" "${HOME_PATH}/.config"; then
-            Arch="linux_armv7"
-            echo "CPU架构：armv7"
-        elif grep -q "CONFIG_VFP=y" "${HOME_PATH}/.config"; then
-            Arch="linux_armv6"
-            echo "CPU架构：armv6"
-        else
-            Arch="linux_armv5"
-            echo "CPU架构：armv5"
-        fi ;;
-    "mips" | "mipsel" | "mips64" | "mips64el")
-        if grep -q "CONFIG_64BIT=y" "${HOME_PATH}/.config"; then
-            if [[ "${ARCH_TYPE}" == "mips64el" ]]; then
-                abi="64le"
-            else
-                abi="64"
-            fi
-        fi
-        if grep -q "CONFIG_SOFT_FLOAT=y" "${HOME_PATH}/.config"; then
-            suffix="_softfloat"
-        else
-            suffix=""
-        fi
-        Arch="linux_${ARCH_TYPE}${abi}${suffix}"
-        echo "CPU架构：${ARCH_TYPE}${abi}${suffix}" ;;
-    "riscv" | "riscv64")
-        if grep -q "CONFIG_64BIT=y" "${HOME_PATH}/.config"; then
-            Arch="linux_riscv64"
-        else
-            Arch="linux_riscv32"
-        fi ;;
-    *)
-        echo "未知架构类型"
-        Arch="" ;;
-esac
-
-if [[ -n "${Arch}" ]] && [[ "${AdGuardHome_Core}" == "1" ]]; then
-  # 仅清理 AdGuardHome 相关文件，避免误删 files/usr/bin 下的其他自定义内容
-  rm -rf "${HOME_PATH}/AdGuardHome" "${HOME_PATH}/files/usr/bin/AdGuardHome" "${HOME_PATH}/files/usr/bin/AdGuardHome_"* 2>/dev/null || true
-  mkdir -p "${HOME_PATH}/files/usr/bin"
-
-  # 获取 AdGuardHome 最新版本号（复用作者 GitHub API；失败则回退仓库内缓存）
-  api_file="$LINSHI_COMMON/language/AdGuardHome.api"
-  tmp_api="${api_file}.tmp"
-  mkdir -p "$(dirname "${api_file}")"
-
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --retry 3 --connect-timeout 15       "https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest"       -o "${tmp_api}" || true
-  else
-    wget -q -O "${tmp_api}"       "https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest" || true
-  fi
-
-  if [[ -s "${tmp_api}" ]] && grep -q '"tag_name"' "${tmp_api}"; then
-    mv -f "${tmp_api}" "${api_file}"
-  else
-    rm -f "${tmp_api}" 2>/dev/null || true
-  fi
-
-  if [[ -f "${api_file}" ]]; then
-    latest_ver="$(grep -E 'tag_name' "${api_file}" | grep -E 'v[0-9.]+' -o 2>/dev/null)"
-    if [[ -z "${latest_ver}" ]]; then
-      TIME r "解析 AdGuardHome 最新版本号失败"
-    else
-      wget -q "https://github.com/AdguardTeam/AdGuardHome/releases/download/${latest_ver}/AdGuardHome_${Arch}.tar.gz"
-
-    if [[ -f "AdGuardHome_${Arch}.tar.gz" ]]; then
-      tar -zxf "AdGuardHome_${Arch}.tar.gz" -C "${HOME_PATH}"
-    fi
-
-    # 关键修复：把核心以“文件”形式预置到 /usr/bin/AdGuardHome，避免 LuCI 识别为目录导致“核心缺失”
-    if [[ -f "${HOME_PATH}/AdGuardHome/AdGuardHome" ]]; then
-      install -m 0755 "${HOME_PATH}/AdGuardHome/AdGuardHome" "${HOME_PATH}/files/usr/bin/AdGuardHome"
-      echo -e "\nCONFIG_PACKAGE_luci-app-adguardhome=y" >> "${HOME_PATH}/.config"
-      echo "增加luci-app-adguardhome并预置AdGuardHome核心完成（/usr/bin/AdGuardHome）"
-    else
-      echo -e "\nCONFIG_PACKAGE_luci-app-adguardhome=y" >> "${HOME_PATH}/.config"
-      echo "下载AdGuardHome核心失败"
-    fi
-
-    rm -rf "${HOME_PATH}/AdGuardHome" "AdGuardHome_${Arch}.tar.gz" 2>/dev/null || true
-    fi
-  fi
-else
-  # 未启用则清理可能残留的核心文件
-  if [[ -f "${HOME_PATH}/files/usr/bin/AdGuardHome" ]] && [[ ! "${AdGuardHome_Core}" == "1" ]]; then
-    rm -rf "${HOME_PATH}/files/usr/bin/AdGuardHome"
-  fi
+# Optional assets are downloaded to temporary files and checked before install.
+if [[ "${AdGuardHome_Core:-0}" == 1 ]]; then
+  python3 "${LINSHI_COMMON}/custom/download_assets.py" adguard --home "${HOME_PATH}" \
+    --cache "${LINSHI_COMMON}/language/AdGuardHome.api" || return 1
+  set_config_symbol CONFIG_PACKAGE_luci-app-adguardhome y || return 1
+fi
+if [[ "${Preload_GeoData:-0}" == 1 ]]; then
+  python3 "${LINSHI_COMMON}/custom/download_assets.py" geodata --home "${HOME_PATH}" || return 1
 fi
 
-# 预置 GeoIP/GeoSite 数据（可选）
-if [[ "${Preload_GeoData}" == "1" ]]; then
-  echo "开始预置 GeoIP/GeoSite 数据到固件（/usr/share/v2ray）..."
-  mkdir -p "${HOME_PATH}/files/usr/share/v2ray" "${HOME_PATH}/files/usr/share/xray"
-  if command -v curl >/dev/null 2>&1; then
-    curl -L --retry 3 --connect-timeout 15 -o "${HOME_PATH}/files/usr/share/v2ray/geoip.dat"   "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
-    curl -L --retry 3 --connect-timeout 15 -o "${HOME_PATH}/files/usr/share/v2ray/geosite.dat" "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
-  else
-    wget -q -O "${HOME_PATH}/files/usr/share/v2ray/geoip.dat"   "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
-    wget -q -O "${HOME_PATH}/files/usr/share/v2ray/geosite.dat" "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
-  fi
-  # 兼容 Xray 默认路径
-  ln -sf ../v2ray/geoip.dat   "${HOME_PATH}/files/usr/share/xray/geoip.dat"
-  ln -sf ../v2ray/geosite.dat "${HOME_PATH}/files/usr/share/xray/geosite.dat"
-fi
-
-# fw4(nftables) 开关（可选）
-if [[ "${Enable_FW4}" == "1" ]]; then
-  echo "启用 fw4(nftables) 防火墙..."
-  # 如果源码不存在 firewall4，则从 LEDE 拉取（优先与当前源码一致）
-  if [[ ! -d "${HOME_PATH}/package/network/config/firewall4" ]]; then
-    mkdir -p "${HOME_PATH}/package/network/config"
-    gitsvn https://github.com/coolsnowwolf/lede/tree/master/package/network/config/firewall4 "${HOME_PATH}/package/network/config/firewall4"
-  fi
-
-  # 选择 fw4 相关组件（强制 fw3/fw4 互斥）
-  sed -i \
-    -e '/^CONFIG_PACKAGE_firewall4=/d' \
-    -e '/^# CONFIG_PACKAGE_firewall4 is not set/d' \
-    -e '/^CONFIG_PACKAGE_firewall=/d' \
-    -e '/^# CONFIG_PACKAGE_firewall is not set/d' \
-    -e '/^CONFIG_PACKAGE_nftables=/d' \
-    -e '/^CONFIG_PACKAGE_rpcd-mod-nft=/d' \
-    -e '/^CONFIG_PACKAGE_luci-lib-nftables=/d' \
-    -e '/^CONFIG_PACKAGE_kmod-nft-tproxy=/d' \
-    -e '/^CONFIG_PACKAGE_kmod-nft-socket=/d' \
-    "${HOME_PATH}/.config"
-
-  cat >> "${HOME_PATH}/.config" <<'EOF'
-CONFIG_PACKAGE_firewall4=y
-# CONFIG_PACKAGE_firewall is not set
-CONFIG_PACKAGE_nftables=y
-CONFIG_PACKAGE_rpcd-mod-nft=y
-CONFIG_PACKAGE_luci-lib-nftables=y
-CONFIG_PACKAGE_kmod-nft-tproxy=y
-CONFIG_PACKAGE_kmod-nft-socket=y
-EOF
-else
-  echo "使用 fw3(iptables) 防火墙..."
-
-  sed -i \
-    -e '/^CONFIG_PACKAGE_firewall4=/d' \
-    -e '/^# CONFIG_PACKAGE_firewall4 is not set/d' \
-    -e '/^CONFIG_PACKAGE_nftables=/d' \
-    -e '/^CONFIG_PACKAGE_rpcd-mod-nft=/d' \
-    -e '/^CONFIG_PACKAGE_luci-lib-nftables=/d' \
-    -e '/^CONFIG_PACKAGE_kmod-nft-tproxy=/d' \
-    -e '/^CONFIG_PACKAGE_kmod-nft-socket=/d' \
-    -e '/^CONFIG_PACKAGE_firewall=/d' \
-    -e '/^# CONFIG_PACKAGE_firewall is not set/d' \
-    "${HOME_PATH}/.config"
-
-  cat >> "${HOME_PATH}/.config" <<'EOF'
-CONFIG_PACKAGE_firewall=y
-# CONFIG_PACKAGE_firewall4 is not set
-EOF
-fi
+# auto preserves the native firewall. Explicit changes require source support.
+apply_firewall_selection || return 1
 
 # 源码内核版本号
 KERNEL_PATCH="$(awk -F'[:=]' '/KERNEL_PATCHVER/{print $NF; exit}' "${HOME_PATH}/target/linux/${TARGET_BOARD}/Makefile")"
 KERNEL_VERSINO="kernel-${KERNEL_PATCH}"
 if [[ -f "${HOME_PATH}/include/${KERNEL_VERSINO}" ]]; then
   variable LINUX_KERNEL="$(grep -oP "LINUX_KERNEL_HASH-\K${KERNEL_PATCH}\.[0-9]+" "${HOME_PATH}/include/${KERNEL_VERSINO}")"
-  [[ -z ${LINUX_KERNEL} ]] && variable LINUX_KERNEL="$KERNEL_PATCH"
+  if [[ -z ${LINUX_KERNEL} ]]; then variable LINUX_KERNEL="$KERNEL_PATCH"; fi
 else
   variable LINUX_KERNEL="$(grep -oP "LINUX_KERNEL_HASH-\K${KERNEL_PATCH}\.[0-9]+" "${HOME_PATH}/include/kernel-version.mk")"
-  [[ -z ${LINUX_KERNEL} ]] && variable LINUX_KERNEL="$KERNEL_PATCH"
+  if [[ -z ${LINUX_KERNEL} ]]; then variable LINUX_KERNEL="$KERNEL_PATCH"; fi
 fi
 }
 

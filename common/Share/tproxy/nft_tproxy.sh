@@ -178,6 +178,8 @@ fi
 
 if [[ "$route" == "all" ]]; then
     store_away="$HOME_PATH/"
+elif [[ "$route" == /* ]]; then
+    store_away="$route"
 elif [[ "$route" == *"openwrt"* ]]; then
     store_away="$HOME_PATH/${route#*openwrt/}"
 elif [[ "$route" == *"./"* ]]; then
@@ -191,9 +193,9 @@ fi
 if [[ "$url" == *"tree"* ]] && [[ -n "$path_after_branch" ]]; then
     if git clone -q --no-checkout "$base_url" "$tmpdir"; then
         cd "$tmpdir"
-        git sparse-checkout init --cone > /dev/null 2>&1
-        git sparse-checkout set "$path_after_branch" > /dev/null 2>&1
-        git checkout "$branch" > /dev/null 2>&1
+        git sparse-checkout init --cone || return 1
+        git sparse-checkout set "$path_after_branch" || return 1
+        git checkout "$branch" || return 1
         grep -rl 'include ../../luci.mk' . | xargs -r sed -i 's#include ../../luci.mk#include \$(TOPDIR)/feeds/luci/luci.mk#g'
         grep -rl 'include ../../lang/' . | xargs -r sed -i 's#include ../../lang/#include \$(TOPDIR)/feeds/packages/lang/#g'
         if [[ "$route" == "all" ]]; then
