@@ -163,10 +163,7 @@ jobs:
           fi
 
           normalize_actionlint() {
-            sed -E \
-              -e 's#^([^:]+):[0-9]+:[0-9]+: #\1: #' \
-              -e 's#(shellcheck reported issue in this script [^:]+:[^:]+:)[0-9]+:[0-9]+:#\1#' \
-              | sort -u
+            bash common/custom/normalize_actionlint.sh
           }
           normalize_actionlint < /tmp/actionlint.base.out > /tmp/actionlint.base.sorted
           normalize_actionlint < /tmp/actionlint.current.out > /tmp/actionlint.current.sorted

@@ -65,21 +65,21 @@ grep -q 'cp -Rf "${BUILD_DIY}/." "${HOME_PATH}/"' "${CHECKOUT}"
 # Actionlint locations are not stable when validate.yml itself moves. The gate
 # must normalize source coordinates while preserving the diagnostic text.
 normalize_actionlint() {
-  sed -E \
-    -e 's#^([^:]+):[0-9]+:[0-9]+: #\1: #' \
-    -e 's#(shellcheck reported issue in this script [^:]+:[^:]+:)[0-9]+:[0-9]+:#\1#' \
-    | sort -u
+  bash "${ROOT_DIR}/common/custom/normalize_actionlint.sh"
 }
-base='validate.yml:379:9: shellcheck reported issue in this script SC2251:info:32:3: This ! is not a condition'
-current='validate.yml:382:9: shellcheck reported issue in this script SC2251:info:35:7: This ! is not a condition'
-printf '%s\n' "$base" | normalize_actionlint > "${ROOT_DIR}/.tmp-actionlint-base"
-printf '%s\n' "$current" | normalize_actionlint > "${ROOT_DIR}/.tmp-actionlint-current"
-if ! cmp -s "${ROOT_DIR}/.tmp-actionlint-base" "${ROOT_DIR}/.tmp-actionlint-current"; then
+base='validate.yml:379:9: shellcheck reported issue in this script: SC2251:info:32:3: This ! is not a condition'
+current='validate.yml:382:9: shellcheck reported issue in this script: SC2251:info:35:7: This ! is not a condition'
+base_normalized="$(printf '%s\n' "$base" | normalize_actionlint)"
+current_normalized="$(printf '%s\n' "$current" | normalize_actionlint)"
+if [[ "$base_normalized" != "$current_normalized" ]]; then
   echo 'Actionlint coordinate normalization regression' >&2
-  rm -f "${ROOT_DIR}/.tmp-actionlint-base" "${ROOT_DIR}/.tmp-actionlint-current"
   exit 1
 fi
-rm -f "${ROOT_DIR}/.tmp-actionlint-base" "${ROOT_DIR}/.tmp-actionlint-current"
+changed_normalized="$(printf '%s\n' "${current/This ! is not a condition/A different diagnostic}" | normalize_actionlint)"
+if [[ "$base_normalized" == "$changed_normalized" ]]; then
+  echo 'Actionlint normalization hid a changed diagnostic' >&2
+  exit 1
+fi
 
 # Representative settings.ini forms: single quotes, double quotes, and bare values.
 tmp_settings="$(mktemp)"

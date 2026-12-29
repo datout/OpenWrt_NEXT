@@ -24,6 +24,7 @@
 18. 删除未实现的 KEEP_WORKFLOWS / KEEP_RELEASES UI 和传递字段。
 19. 六入口固定使用原 debugger-action SHA，设置 DISABLE_TMATE=1；清理 cloudflared/ttyd，不启动 tmate。
 20. 更新文档和实编清单；保留 COMPILATION_INFORMATION 传递；无数字版本的 master/SNAPSHOT 可生成 AutoUpdate 版本。
+21. 修复 Actionlint 内嵌 Shell 坐标归一化与实际输出格式不匹配的问题；回归直接调用生产脚本，确认坐标变化被忽略但诊断内容变化仍可检测。
 
 ## 验证范围
 

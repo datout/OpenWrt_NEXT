@@ -208,7 +208,10 @@ jobs:
             echo
             echo "| 项目 | 当前状态 |"
             echo "| --- | --- |"
+            # Literal Markdown code spans in the summary format.
+            # shellcheck disable=SC2016
             printf '| Fork | `%s` |\n' "${LOCAL_COMMIT:0:12}"
+            # shellcheck disable=SC2016
             printf '| upstream | `%s` |\n' "${UPSTREAM_COMMIT:0:12}"
             echo "| 领先 | ${AHEAD} 个提交 |"
             echo "| 落后 | **${BEHIND} 个提交** |"
